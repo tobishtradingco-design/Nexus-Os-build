@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --nx-ink: #111318;
+  --nx-gold: #c59b38;
+  --nx-gold-light: #ead07a;
+  --nx-surface: #f8f7f4;
+  --nx-border: #e5dfd1;
+}
+
+body {
+  background-color: var(--nx-surface);
+  color: var(--nx-ink);
+}
+
+.font-brand {
+  font-family: Georgia, "Times New Roman", Times, serif;
+}
+
+::selection {
+  background-color: rgba(197, 155, 56, 0.22);
+  color: #111318;
+}

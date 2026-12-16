@@ -1,0 +1,43 @@
+{
+  "name": "nexpulse-os",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3000 -H 0.0.0.0",
+    "build": "next build",
+    "start": "next start -p 3000 -H 0.0.0.0",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck:tests": "tsc --noEmit -p tsconfig.test.json",
+    "seed:demo": "node scripts/seed-demo-users.mjs"
+  },
+  "dependencies": {
+    "@supabase/ssr": "^0.5.2",
+    "@supabase/supabase-js": "^2.45.4",
+    "next": "^15.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^3.23.8",
+    "leaflet": "^1.9.4",
+    "server-only": "^0.0.1",
+    "qrcode": "^1.5.4",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.6.3",
+    "tailwindcss": "^3.4.13",
+    "postcss": "^8.4.47",
+    "autoprefixer": "^10.4.20",
+    "@types/leaflet": "^1.9.12",
+    "vitest": "^2.1.8",
+    "eslint": "^8.57.1",
+    "eslint-config-next": "^15.0.0",
+    "@vitest/coverage-v8": "^2.1.8",
+    "@types/qrcode": "^1.5.5"
+  }
+}
