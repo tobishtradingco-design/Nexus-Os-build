@@ -22,12 +22,20 @@ The supplied Complete-5 audit records 135 catalogue features: **53 built, 34 par
 
 ## Verification status
 
-The build environment for this delivery had no DNS/network access to `registry.npmjs.org` (`EAI_AGAIN`). Consequently dependencies could not be installed, a real npm lockfile could not be generated, and TypeScript, Vitest, lint and Next.js production build could not be executed here. Do not treat a source-only ZIP as a passing CI build. Generate and commit `package-lock.json` in a network-enabled Node 20 environment, then run the full checks in the README.
+Updated 2026-12-17: `package-lock.json` is committed and, with dummy Supabase env values, `npm run typecheck` (app + tests), `npx vitest run` (336/336), `npm run lint` (warnings only, no errors) and `next build` all pass. 16 tests that were stale against the v5 code were fixed (test-only; no application bugs found). Migrations have not been applied to a real Postgres/Supabase project, and WhatsApp, Daraja and Supabase were not exercised end to end.
+
+## Features ported from the older Nexus-Os-build line
+
+- `/settings` (owner-only, linked in the nav): integration status and connection tests, plus team list / add / change role / disable.
+- `/api/admin/integrations` and `/api/admin/integrations/test`: secrets are never echoed; runtime overrides are off unless `RUNTIME_INTEGRATION_CONFIG=1` outside production; database and `NEXT_PUBLIC_*` keys are never runtime-editable.
+- `/api/campaigns` (list / create / status change), `/api/clients` (list / create), `/api/shifts` (create): manager+, agency-scoped, Zod-validated, audited.
+- `/api/admin/users` GET + PATCH, and migration `0016_users_email.sql` (from the old line's 0012).
+- Not ported: `/api/demo-auth`. It is a passwordless role-cookie login backed by an in-memory mock database that replaces the real auth and data layer; it cannot be made safe without shipping that bypass. Use `DEMO_SEED=1 DEMO_PASSWORD=... npm run seed:demo` and the normal login instead.
 
 ## Still required before production
 
 1. Implement and test the 48 catalogue features marked Not built in the supplied audit, and finish the 34 Partial features.
-2. Produce a real committed npm lockfile and run `npm ci`, lint, app and test typechecks, Vitest and `next build`.
+2. Keep CI (`npm ci`, lint, app and test typechecks, Vitest, `next build`) green on every change.
 3. Run browser checks/screenshots at 360px and 1440px for supervisor, payroll, manager and client portal screens.
 4. Run database-backed integration tests for RLS, payroll adjustment/disbursement races, QR scope and asset custody.
 5. Configure Supabase, WhatsApp Cloud API and Safaricom Daraja secrets in the deployment environment; test callbacks and payouts in sandbox before live use.
