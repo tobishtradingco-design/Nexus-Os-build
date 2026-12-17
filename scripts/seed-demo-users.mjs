@@ -1,5 +1,5 @@
 // Demo accounts for local and staging use. Refuses to run against production.
-// Usage: DEMO_SEED=1 npm run seed:demo (add ALLOW_DEMO_SEED=1 to run with NODE_ENV=production)
+// Usage: DEMO_SEED=1 npm run seed:demo   (add ALLOW_DEMO_SEED=1 to run with NODE_ENV=production)
 import { createClient } from '@supabase/supabase-js';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -11,7 +11,8 @@ if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEED !== '1'
 }
 
 const db = createClient(url, key, { auth: { persistSession: false } });
-const password = process.env.DEMO_PASSWORD ?? 'Nexpulse#2026';
+const password = process.env.DEMO_PASSWORD;
+if (!password || password.length < 12) { console.error('Set DEMO_PASSWORD to a unique password of at least 12 characters.'); process.exit(1); }
 const AGENCY_SLUG = 'nexpulse';
 
 const PEOPLE = [
@@ -39,6 +40,7 @@ for (const p of PEOPLE) {
 }
 
 console.log('\nDemo accounts (agency: Nexpulse Dynamics)\n');
-console.log(' role        email                              password');
-for (const m of made) console.log(` ${m.role.padEnd(11)} ${m.email.padEnd(34)} ${m.password}`);
+console.log('  role        email');
+for (const m of made) console.log(`  ${m.role.padEnd(11)} ${m.email}`);
 console.log('\nSign in at /login. Delete these before a client demo on a live project.\n');
+

@@ -70,7 +70,7 @@ describe('handlePulseMessage', () => {
 
   it('does not double-record when another message already finalised the pulse', async () => {
     db({ id: 'p1', assignment_id: 'a1', location_received_at: 'x', selfie_received_at: 'y', within_geofence: true },
-      { 'pulse_checks.update': ({ n }: { n: number }) => ({ data: n === 1 ? [{ id: 'p1' }] : [] }) });
+      { 'pulse_checks.update': ({ n }) => ({ data: n === 1 ? [{ id: 'p1' }] : [] }) });
     await handlePulseMessage(image);
     expect(m.db.find('attendance_events', 'insert')).toBeUndefined();
     expect(m.sendText).not.toHaveBeenCalled();

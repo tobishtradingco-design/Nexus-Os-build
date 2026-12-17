@@ -18,7 +18,7 @@ export default async function Archive({ searchParams }: { searchParams: Promise<
             {r.photo ? <img src={r.photo} alt="" className="aspect-video w-full object-cover" /> : <div className="aspect-video bg-slate-100" />}
             <div className="p-3 text-sm"><div className="font-semibold">{r.title}</div><div className="text-slate-500">{r.client} · {fmtDate(r.at)}</div>
               <div className="mt-1">{r.kpis?.verifiedLeads ?? 0} verified leads · {r.kpis?.footfall ?? 0} footfall</div>
-              <Link className="mt-1 inline-block underline" href={`/api/campaigns/${r.campaignId}/report` as any}>Download report</Link></div>
+              <Link className="mt-1 inline-block underline" href={`/api/campaigns/${r.campaignId}/report`}>Download report</Link></div>
           </div>))}
         {!rows.length && <p className="text-slate-500">Nothing archived yet.</p>}
       </div>

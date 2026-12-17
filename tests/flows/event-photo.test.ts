@@ -10,7 +10,7 @@ import { handleEventPhoto } from '@/modules/whatsapp/event-photo';
 const img = { type: 'image' as const, from: '254712345678', text: '', mediaId: 'm1', raw: {}, providerMessageId: 'x' };
 const ok = { 'talent.select': { data: { id: 't1' } }, 'shift_assignments.select': { data: { id: 'a1', shifts: { campaign_id: 'c1', location_id: 'l1' } } } };
 
-beforeEach(() => { m.allow.mockResolvedValue(true); m.download.mockResolvedValue(Buffer.from([0xff, 0xd8, 0xff, 0xe0])); m.sendText.mockResolvedValue({}); });
+beforeEach(() => { m.allow.mockResolvedValue(true); m.download.mockResolvedValue(Buffer.from('jpg')); m.sendText.mockResolvedValue({}); });
 
 describe('handleEventPhoto', () => {
   it('ignores non-images', async () => { m.db = createMockDb(); expect(await handleEventPhoto({ ...img, type: 'text' })).toBe(false); expect(m.db.log).toHaveLength(0); });

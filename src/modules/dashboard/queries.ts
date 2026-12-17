@@ -3,9 +3,21 @@ import { createServiceClient } from '@/lib/db.server';
 const db = () => createServiceClient();
 
 export async function campaignsOverview(agencyId: string) {
-  const { data: campaigns } = await db().from('campaigns').select('id, name, status, start_date, end_date, contract_value, clients(name)')
+  const { data: campaigns } = await db().from('campaigns').select('id, name, status, start_date, end_date, contract_value, clients(name), shifts(id, starts_at, ends_at, headcount_target, shift_assignments(status))')
     .eq('agency_id', agencyId).order('start_date', { ascending: false }).limit(50);
-  return campaigns ?? [];
+  const now = Date.now();
+  return (campaigns ?? []).map((campaign: any) => {
+    const active = (campaign.shifts ?? []).filter((shift: any) => new Date(shift.starts_at).getTime() <= now && new Date(shift.ends_at).getTime() >= now);
+    let late = 0, missing = 0, shortStaffed = 0;
+    for (const shift of active) {
+      const assignments = shift.shift_assignments ?? [];
+      const present = assignments.filter((a: any) => ['checked_in', 'checked_out'].includes(a.status)).length;
+      late += assignments.filter((a: any) => ['accepted', 'confirmed'].includes(a.status)).length;
+      missing += assignments.filter((a: any) => a.status === 'no_show').length;
+      if (present < Number(shift.headcount_target ?? 0)) shortStaffed++;
+    }
+    return { ...campaign, ops: { activeShifts: active.length, late, missing, shortStaffed } };
+  });
 }
 
 export async function campaignLive(campaignId: string, agencyId: string) {
@@ -47,8 +59,12 @@ export async function campaignLive(campaignId: string, agencyId: string) {
   const contract = Number(campaign.contract_value ?? 0);
   const cost = accruedWages + approved;
 
+  const [{ data: sup }, { data: staff }] = await Promise.all([
+    supabase.from('campaign_supervisors').select('user_id, users(full_name)').eq('campaign_id', campaignId),
+    supabase.from('users').select('id, full_name, role').eq('agency_id', agencyId).in('role', ['supervisor', 'manager']).order('full_name'),
+  ]);
   return {
-    campaign, roster,
+    campaign, roster, supervisors: sup ?? [], supervisorsAvailable: staff ?? [],
     kpis: {
       present: assignments.filter(a => a.status === 'checked_in').length,
       done: assignments.filter(a => a.status === 'checked_out').length,
@@ -67,7 +83,7 @@ export async function pendingPayouts(agencyId: string) {
   return (data ?? []) as any[];
 }
 
-export async function todaysShifts(agencyId: string) {
+export async function todaysShifts(agencyId: string, userId: string, role: string) {
   const EAT = 3 * 3600_000;
   const e = new Date(Date.now() + EAT);
   const start = new Date(Date.UTC(e.getUTCFullYear(), e.getUTCMonth(), e.getUTCDate()) - EAT);
@@ -75,7 +91,13 @@ export async function todaysShifts(agencyId: string) {
   const { data } = await db().from('shifts')
     .select('id, title, campaign_id, location_id, starts_at, headcount_target, campaigns!inner(agency_id, name), shift_assignments(id, status, talent(full_name))')
     .eq('campaigns.agency_id', agencyId).gte('starts_at', start.toISOString()).lt('starts_at', end.toISOString()).order('starts_at');
-  return (data ?? []) as any[];
+  const shifts = (data ?? []) as any[];
+  if (role !== 'supervisor' || shifts.length === 0) return shifts;
+  const campaignIds = [...new Set(shifts.map(s => s.campaign_id as string))];
+  const { data: supervisorRows } = await db().from('campaign_supervisors').select('campaign_id, user_id').in('campaign_id', campaignIds);
+  const assigned = new Set((supervisorRows ?? []).map((r: any) => r.campaign_id));
+  const mine = new Set((supervisorRows ?? []).filter((r: any) => r.user_id === userId).map((r: any) => r.campaign_id));
+  return shifts.filter(s => !assigned.has(s.campaign_id) || mine.has(s.campaign_id));
 }
 
 export async function payrollRuns(agencyId: string) {
@@ -86,80 +108,11 @@ export async function payrollRuns(agencyId: string) {
 
 export async function runDetail(runId: string, agencyId: string) {
   const supabase = db();
-  const { data: run } = await supabase.from('payroll_runs').select('id, status, created_at, disbursed_at, campaigns(name)').eq('id', runId).eq('agency_id', agencyId).maybeSingle();
+  const { data: run } = await supabase.from('payroll_runs').select('id, status, created_at, disbursed_at, created_by, approved_by, campaigns(name)').eq('id', runId).eq('agency_id', agencyId).maybeSingle();
   if (!run) return null;
   const { data: lines } = await supabase.from('payout_lines')
     .select('id, gross_pay, transport_allowance, penalties, withholding_tax, net_pay, status, talent(full_name, phone), mpesa_transactions(status, daraja_reference, result_desc, attempt)')
     .eq('payroll_run_id', runId).order('status');
   return { run: run as any, lines: (lines ?? []) as any[] };
 }
-
-export async function campaignLocations(campaignId: string) {
-  const { data } = await db().from('campaign_locations').select('id, name, address').eq('campaign_id', campaignId).order('name');
-  return (data ?? []) as Array<{ id: string; name: string; address: string | null }>;
-}
-
-export async function dashboardSummary(agencyId: string) {
-  const supabase = db();
-  const [{ data: campaigns }, { data: clients }, { data: talent }, { data: assets }, { data: payouts }] = await Promise.all([
-    supabase.from('campaigns').select('id, name, status, start_date, end_date, contract_value, clients(name)').eq('agency_id', agencyId).order('start_date', { ascending: false }).limit(100),
-    supabase.from('clients').select('id, name, industry').eq('agency_id', agencyId).order('name'),
-    supabase.from('talent').select('id').eq('agency_id', agencyId).eq('is_active', true),
-    supabase.from('assets').select('id, status').eq('agency_id', agencyId),
-    supabase.from('payout_lines').select('net_pay, status, payroll_runs!inner(agency_id)').eq('payroll_runs.agency_id', agencyId).in('status', ['pending', 'held', 'approved', 'failed']),
-  ]);
-
-  const campList = (campaigns ?? []) as any[];
-  const campIds = campList.map(c => c.id);
-
-  const [{ data: shifts }, { data: leads }, { data: locs }] = campIds.length
-    ? await Promise.all([
-        supabase.from('shifts').select('id, campaign_id, headcount_target, shift_assignments(status)').in('campaign_id', campIds),
-        supabase.from('leads').select('campaign_id, otp_verified').in('campaign_id', campIds),
-        supabase.from('campaign_locations').select('id, campaign_id').in('campaign_id', campIds),
-      ])
-    : [{ data: [] as any[] }, { data: [] as any[] }, { data: [] as any[] }];
-
-  const shiftList = (shifts ?? []) as any[];
-  const leadList = (leads ?? []) as any[];
-  const locList = (locs ?? []) as any[];
-
-  let totalCheckedIn = 0;
-  let totalTarget = 0;
-  const enriched = campList.map(c => {
-    const cShifts = shiftList.filter(s => s.campaign_id === c.id);
-    const checkedIn = cShifts.reduce((n, s) => n + (s.shift_assignments ?? []).filter((a: any) => a.status === 'checked_in').length, 0);
-    const target = cShifts.reduce((n, s) => n + Number(s.headcount_target ?? 0), 0);
-    const verifiedLeads = leadList.filter(l => l.campaign_id === c.id && l.otp_verified).length;
-    const locations = locList.filter(l => l.campaign_id === c.id).length;
-    if (c.status === 'active') {
-      totalCheckedIn += checkedIn;
-      totalTarget += target;
-    }
-    return { ...c, checkedIn, target, verifiedLeads, locations };
-  });
-
-  const activeCampaigns = enriched.filter(c => c.status === 'active');
-  const activeContractValue = activeCampaigns.reduce((s, c) => s + Number(c.contract_value ?? 0), 0);
-  const totalVerifiedLeads = leadList.filter(l => l.otp_verified).length;
-  const outstandingPayouts = ((payouts ?? []) as any[]).reduce((s, p) => s + Number(p.net_pay ?? 0), 0);
-
-  return {
-    campaigns: enriched,
-    clients: (clients ?? []) as Array<{ id: string; name: string; industry: string | null }>,
-    kpis: {
-      activeCount: activeCampaigns.length,
-      totalCount: enriched.length,
-      checkedIn: totalCheckedIn,
-      target: totalTarget,
-      verifiedLeads: totalVerifiedLeads,
-      activeContractValue,
-      outstandingPayouts,
-      activeTalent: (talent ?? []).length,
-      assetsAvailable: ((assets ?? []) as any[]).filter(a => a.status === 'available').length,
-      assetsTotal: (assets ?? []).length,
-    },
-  };
-}
-
 

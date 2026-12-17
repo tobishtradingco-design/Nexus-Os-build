@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guard } from '@/lib/auth';
 import { createServiceClient } from '@/lib/db.server';
-import { campaignInAgency } from '@/lib/scope';
 import { normalizePhone } from '@/modules/whatsapp/normalize';
 
 const schema = z.object({ name: z.string().min(2).max(100), category: z.string().max(60).optional(), phone: z.string().max(20).optional(), email: z.string().email().optional() });

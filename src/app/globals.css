@@ -3,23 +3,19 @@
 @tailwind utilities;
 
 :root {
-  --nx-ink: #111318;
-  --nx-gold: #c59b38;
-  --nx-gold-light: #ead07a;
-  --nx-surface: #f8f7f4;
-  --nx-border: #e5dfd1;
+  color-scheme: light;
+  --nx-black: #101010;
+  --nx-gold: #c99a2e;
+  --nx-gold-soft: #f5e8c5;
+  --nx-paper: #f7f7f5;
 }
 
-body {
-  background-color: var(--nx-surface);
-  color: var(--nx-ink);
-}
-
-.font-brand {
-  font-family: Georgia, "Times New Roman", Times, serif;
-}
-
-::selection {
-  background-color: rgba(197, 155, 56, 0.22);
-  color: #111318;
-}
+html { min-width: 320px; background: var(--nx-paper); }
+body { @apply bg-slate-50 text-slate-900 antialiased; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid var(--nx-gold); outline-offset: 2px; }
+::selection { background: var(--nx-gold-soft); color: var(--nx-black); }
+.nx-shell { border-top: 3px solid var(--nx-gold); }
+.nx-brand-link { color: var(--nx-black); }
+.nx-nav-link { min-height: 44px; display: inline-flex; align-items: center; white-space: nowrap; border-bottom: 2px solid transparent; }
+.nx-nav-link:hover { border-color: var(--nx-gold); color: var(--nx-black); }

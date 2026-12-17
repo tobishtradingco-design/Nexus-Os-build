@@ -5,6 +5,7 @@ import { guard } from '@/lib/auth';
 import { createServiceClient } from '@/lib/db.server';
 import { allow } from '@/lib/ratelimit';
 import { sniffImage } from '@/lib/image';
+import { supervisorCanScan } from '@/lib/scan-scope';
 
 const MAX_PHOTO = 3_000_000;
 const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -34,10 +35,12 @@ export async function POST(req: NextRequest) {
 
   const db = createServiceClient();
   const { data: tok } = await db.from('assignment_qr_tokens')
-    .select('assignment_id, expires_at, shift_assignments!inner(status, shifts!inner(campaigns!inner(agency_id)))')
+    .select('assignment_id, expires_at, shift_assignments!inner(status, shifts!inner(campaign_id, campaigns!inner(agency_id)))')
     .eq('code', p.data.talentCode).eq('shift_assignments.shifts.campaigns.agency_id', g.user.agencyId).maybeSingle();
   if (!tok || new Date((tok as any).expires_at) < new Date()) return NextResponse.json({ error: 'Unknown or expired staff code' }, { status: 404 });
   const assignmentId = (tok as any).assignment_id as string;
+  const campaignId = (tok as any).shift_assignments?.shifts?.campaign_id as string | undefined;
+  if (!campaignId || !(await supervisorCanScan(campaignId, g.user.id, g.user.role))) return NextResponse.json({ error: 'You are not assigned to this campaign' }, { status: 403 });
   if (p.data.direction === 'issue' && !['accepted', 'confirmed', 'checked_in'].includes((tok as any).shift_assignments.status)) return NextResponse.json({ error: 'This person is not active on a shift' }, { status: 409 });
 
   const { data: tag } = await db.from('asset_tags').select('asset_id, assets!inner(id, name, agency_id)').eq('qr_code', p.data.assetCode).eq('assets.agency_id', g.user.agencyId).maybeSingle();

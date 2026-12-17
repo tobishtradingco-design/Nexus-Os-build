@@ -26,7 +26,7 @@ describe('sweepNoShows', () => {
     expect(await sweepNoShows(NOW)).toEqual({ noShows: 0, promoted: 0 }); expect(m.db.find('shift_assignments', 'update')).toBeUndefined();
   });
   it('stops promoting when the database says the shift is full', async () => {
-    db({ 'shift_assignments.update': ({ n }: { n: number }) => (n === 1 ? { data: [{ id: 'a1', shift_id: 's1' }] } : { data: null, error: { code: 'SH001' } }) });
+    db({ 'shift_assignments.update': ({ n }) => (n === 1 ? { data: [{ id: 'a1', shift_id: 's1' }] } : { data: null, error: { code: 'SH001' } }) });
     expect((await sweepNoShows(NOW)).promoted).toBe(0); expect(m.sendTemplate).not.toHaveBeenCalled();
   });
   it('skips a standby person someone else already promoted', async () => {

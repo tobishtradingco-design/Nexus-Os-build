@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
   if (ok) {
     try {
       await sendTemplate(tx.phone_number, templateNames.payoutReceipt, [{ type: 'body', parameters: [
-        { type: 'text', text: (line as any)?.talent?.full_name ?? 'there' }, { type: 'text', text: `KES ${Number(tx.amount).toLocaleString('en-KE')}` }, { type: 'text', text: String(r.TransactionID ?? '') },
+        { type: 'text', text: (line as any)?.talent?.full_name ?? 'there' }, { type: 'text', text: `KES ${Number(tx.amount).toLocaleString('en-KE', {})}` }, { type: 'text', text: String(r.TransactionID ?? '') },
       ] }]);
     } catch { /* receipt is best effort */ }
   }

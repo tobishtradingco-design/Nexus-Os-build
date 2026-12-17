@@ -21,8 +21,7 @@ export async function buildReportPdf(v: any): Promise<Uint8Array> {
     y -= 6;
   };
   const c = v.campaign ?? {}; const k = v.kpis;
-  page.drawRectangle({ x: 48, y: 814, width: 499, height: 2.5, color: rgb(0.77, 0.61, 0.22) });
-  text(`${c.agencies?.name ?? 'Nexpulse Dynamics Ltd'} - wrap-up report`, { size: 10, gray: true });
+  text(`${c.agencies?.name ?? 'Campaign'} - wrap-up report`, { size: 10, gray: true });
   text(c.name ?? 'Campaign', { size: 20, bold: true });
   text(`${c.clients?.name ?? ''}  |  ${c.start_date ?? ''} to ${c.end_date ?? ''}`, { gray: true }); y -= 8;
   text('Headline numbers', { bold: true, size: 12 });

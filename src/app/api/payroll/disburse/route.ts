@@ -18,9 +18,13 @@ export async function POST(req: NextRequest) {
   if (!(await runInAgency(runId, g.user.agencyId))) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const db = createServiceClient();
+  const { data: run } = await db.from('payroll_runs').select('status, approved_by').eq('id', runId).maybeSingle();
+  if (!run) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (run.status !== 'approved' || !run.approved_by) return NextResponse.json({ error: 'A second admin must approve this run before it is sent' }, { status: 409 });
+  if (run.approved_by === g.user.id) return NextResponse.json({ error: 'The admin who approved this run cannot also send it' }, { status: 409 });
   const { data: locked } = await db.from('payroll_runs')
     .update({ status: 'processing', disbursed_by: g.user.id, disbursed_at: new Date().toISOString() })
-    .eq('id', runId).in('status', ['draft', 'partial']).select('id');
+    .eq('id', runId).eq('status', 'approved').select('id');
   if (!locked?.length) return NextResponse.json({ error: 'Run is already being processed or is complete' }, { status: 409 });
 
   await db.from('audit_log').insert({ agency_id: g.user.agencyId, actor_id: g.user.id, action: 'payroll.disburse', entity_type: 'payroll_run', entity_id: runId });
