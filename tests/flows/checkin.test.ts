@@ -121,7 +121,7 @@ describe('collecting the selfie and location', () => {
     expect(sent()).toMatch(/outside the venue/);
   });
   it('does nothing twice when another message already decided the attempt', async () => {
-    collect({ location_received_at: 'x', selfie_received_at: 'y', within_geofence: true }, { 'checkin_attempts.update': ({ n }) => ({ data: n === 1 ? [{ id: 'c1' }] : [] }) });
+    collect({ location_received_at: 'x', selfie_received_at: 'y', within_geofence: true }, { 'checkin_attempts.update': ({ n }: { n: number }) => ({ data: n === 1 ? [{ id: 'c1' }] : [] }) });
     await handleCheckin(img);
     expect(m.db.find('attendance_events', 'insert')).toBeUndefined();
   });
