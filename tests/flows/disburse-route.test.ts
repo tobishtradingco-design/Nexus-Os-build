@@ -12,13 +12,14 @@ import { POST } from '@/app/api/payroll/disburse/route';
 
 const RUN = '8f14e45f-ceea-467a-9575-d6a1c5f1e2b7';
 const call = () => POST(new NextRequest('http://localhost/api/payroll/disburse', { method: 'POST', body: JSON.stringify({ runId: RUN }) }));
+const APPROVED = { 'payroll_runs.select': { data: { status: 'approved', approved_by: 'u2' } } };
 const statuses = () => m.db.all('payroll_runs', 'update').map((e: any) => e.args[0].status);
 
 beforeEach(() => {
   m.guard.mockResolvedValue({ user: { id: 'u1', agencyId: 'ag1', role: 'admin' } });
   m.inAgency.mockResolvedValue(true);
   m.disburse.mockResolvedValue({ status: 'processing' });
-  m.db = createMockDb({ 'payroll_runs.update': { data: [{ id: RUN }] }, 'payout_lines.select': { data: [{ id: 'l1' }, { id: 'l2' }, { id: 'l3' }] } });
+  m.db = createMockDb({ ...APPROVED, 'payroll_runs.update': { data: [{ id: RUN }] }, 'payout_lines.select': { data: [{ id: 'l1' }, { id: 'l2' }, { id: 'l3' }] } });
 });
 
 describe('POST /api/payroll/disburse', () => {
@@ -32,8 +33,21 @@ describe('POST /api/payroll/disburse', () => {
     expect((await call()).status).toBe(404);
     expect(m.disburse).not.toHaveBeenCalled();
   });
+  it('refuses to send a run that has not been approved', async () => {
+    for (const run of [{ status: 'draft', approved_by: null }, { status: 'approved', approved_by: null }]) {
+      m.db = createMockDb({ 'payroll_runs.select': { data: run }, 'payroll_runs.update': { data: [{ id: RUN }] } });
+      expect((await call()).status).toBe(409);
+      expect(m.db.all('payroll_runs', 'update')).toHaveLength(0);
+    }
+    expect(m.disburse).not.toHaveBeenCalled();
+  });
+  it('does not let the approving admin also send the run', async () => {
+    m.db = createMockDb({ 'payroll_runs.select': { data: { status: 'approved', approved_by: 'u1' } }, 'payroll_runs.update': { data: [{ id: RUN }] } });
+    expect((await call()).status).toBe(409);
+    expect(m.disburse).not.toHaveBeenCalled();
+  });
   it('returns 409 when another request holds the run lock', async () => {
-    m.db = createMockDb({ 'payroll_runs.update': { data: [] } });
+    m.db = createMockDb({ ...APPROVED, 'payroll_runs.update': { data: [] } });
     expect((await call()).status).toBe(409);
     expect(m.disburse).not.toHaveBeenCalled();
   });
