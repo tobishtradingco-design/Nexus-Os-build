@@ -43,13 +43,19 @@ describe('middleware', () => {
 
 describe('contract signing', () => {
   const A = '11111111-1111-4111-8111-111111111111';
-  const body = (over: Record<string, unknown> = {}) => new NextRequest('https://app.test/api/contracts/sign', { method: 'POST', body: JSON.stringify({ assignmentId: A, token: signToken(A), signerName: 'Amina W', signature: 'data:image/png;base64,iVBORw0KGgo=', ...over }) });
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAAN';
+  const body = (over: Record<string, unknown> = {}) => new NextRequest('https://app.test/api/contracts/sign', { method: 'POST', body: JSON.stringify({ assignmentId: A, token: signToken(A), signerName: 'Amina W', signature: PNG, ...over }) });
   it('rejects a forged token', async () => { expect((await sign(body({ token: 'f'.repeat(32) }))).status).toBe(403); });
   it('rejects oversize signatures', async () => { expect((await sign(body({ signature: `data:image/png;base64,${'A'.repeat(300_100)}` }))).status).toBe(400); });
   it('is rate limited', async () => { m.allow.mockResolvedValue(false); expect((await sign(body())).status).toBe(429); });
   it('cannot be re-signed, and does not overwrite the stored signature', async () => {
     m.db = createMockDb({ 'contracts.select': { data: { signed_at: '2026-12-16T00:00:00Z' } } });
     expect((await sign(body())).status).toBe(409); expect(m.db.upload).not.toHaveBeenCalled();
+  });
+  it('rejects a signature whose bytes are not a PNG', async () => {
+    m.db = createMockDb({ 'contracts.select': { data: null } });
+    expect((await sign(body({ signature: 'data:image/png;base64,AAAA' }))).status).toBe(400);
+    expect(m.db.upload).not.toHaveBeenCalled(); expect(m.db.find('contracts', 'upsert')).toBeUndefined();
   });
   it('stores the first signature', async () => {
     m.db = createMockDb({ 'contracts.select': { data: null } }); expect((await sign(body())).status).toBe(200);

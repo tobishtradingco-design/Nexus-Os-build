@@ -14,6 +14,6 @@ export default function ActionButton({ url, body, label, tone = 'dark' }: { url:
     setBusy(false);
     if (!res.ok || j.status === 'held') setErr(j.reason ?? j.error ?? 'Failed'); else router.refresh();
   }
-  return (<span><button disabled={busy} onClick={run} className={`rounded px-3 py-1 text-sm disabled:opacity-50 ${cls}`}>{label}</button>{err && <span className="ml-2 text-xs text-red-600">{err}</span>}</span>);
+  return (<span><button disabled={busy} onClick={run} className={`min-h-12 rounded px-3 py-2 text-sm font-medium disabled:opacity-50 ${cls}`}>{label}</button>{err && <span className="ml-2 text-xs text-red-600">{err}</span>}</span>);
 }
 

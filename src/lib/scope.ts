@@ -12,10 +12,10 @@ export async function runInAgency(runId: string, agencyId: string) {
   const { data } = await createServiceClient().from('payroll_runs').select('id').eq('id', runId).eq('agency_id', agencyId).maybeSingle();
   return !!data;
 }
-export async function assignmentInAgency(code: string, agencyId: string) {
+export async function assignmentCampaignInAgency(code: string, agencyId: string): Promise<string | null> {
   const { data } = await createServiceClient().from('assignment_qr_tokens')
-    .select('id, shift_assignments!inner(shifts!inner(campaigns!inner(agency_id)))')
+    .select('shift_assignments!inner(shifts!inner(campaign_id, campaigns!inner(agency_id)))')
     .eq('code', code).eq('shift_assignments.shifts.campaigns.agency_id', agencyId).maybeSingle();
-  return !!data;
+  return (data as any)?.shift_assignments?.shifts?.campaign_id ?? null;
 }
 

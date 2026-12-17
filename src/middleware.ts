@@ -1,8 +1,7 @@
-import { createServerClient } from '@supabase/ssr';
+import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { DEMO_COOKIE_NAME, isDemoMode, resolveDemoUser } from '@/lib/mock-supabase';
 
-const publicPrefixes = ['/assets', '/login', '/auth', '/api/demo-auth', '/api/whatsapp/webhook', '/api/mpesa/result', '/api/mpesa/timeout', '/contracts', '/api/contracts/sign', '/lookbook', '/portal', '/api/cron', '/q', '/l', '/api/leads', '/api/portal', '/api/lookbook', '/t'];
+const publicPrefixes = ['/login', '/auth', '/api/whatsapp/webhook', '/api/mpesa/result', '/api/mpesa/timeout', '/contracts', '/api/contracts/sign', '/lookbook', '/portal', '/api/cron', '/q', '/l', '/api/leads', '/api/portal', '/api/lookbook', '/t'];
 const machineCallers = ['/api/whatsapp/webhook', '/api/mpesa/', '/api/cron'];
 const isPublic = (path: string) => publicPrefixes.some(p => path === p || path.startsWith(`${p}/`));
 
@@ -20,21 +19,11 @@ export async function middleware(req: NextRequest) {
 
   if (isPublic(path)) return NextResponse.next({ request: req });
 
-  if (isDemoMode()) {
-    const demoUser = resolveDemoUser(req.cookies.get(DEMO_COOKIE_NAME)?.value);
-    if (!demoUser) {
-      if (path.startsWith('/api/')) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
-      const url = req.nextUrl.clone(); url.pathname = '/login'; url.searchParams.set('next', path);
-      return NextResponse.redirect(url);
-    }
-    return NextResponse.next({ request: req });
-  }
-
   let res = NextResponse.next({ request: req });
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: {
       getAll: () => req.cookies.getAll(),
-      setAll: (list: Array<{ name: string; value: string; options?: Record<string, unknown> }>) => {
+      setAll: (list: { name: string; value: string; options: CookieOptions }[]) => {
         list.forEach(({ name, value }) => req.cookies.set(name, value));
         res = NextResponse.next({ request: req });
         list.forEach(({ name, value, options }) => res.cookies.set(name, value, options));
@@ -50,4 +39,5 @@ export async function middleware(req: NextRequest) {
   return res;
 }
 
-export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.svg).*)'] };
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };
+

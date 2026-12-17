@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guard } from '@/lib/auth';
 import { createServiceClient } from '@/lib/db.server';
-import { campaignInAgency } from '@/lib/scope';
 import { createLookbook } from '@/modules/lookbook/service';
 
 const schema = z.object({ campaignId: z.string().uuid(), title: z.string().min(2).max(100), talentIds: z.array(z.string().uuid()).min(1).max(100), days: z.number().int().min(1).max(60).default(14) });

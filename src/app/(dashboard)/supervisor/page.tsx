@@ -3,15 +3,17 @@ import { requireUser } from '@/lib/auth';
 import { todaysShifts } from '@/modules/dashboard/queries';
 import AutoRefresh from '@/components/AutoRefresh';
 import ActionButton from '@/components/ActionButton';
+import StickyAction from '@/components/StickyAction';
 import FootfallForm from '@/components/FootfallForm';
+import NetworkStatus from '@/components/NetworkStatus';
 
 export default async function Today() {
   const user = await requireUser();
-  const shifts = await todaysShifts(user.agencyId);
+  const shifts = await todaysShifts(user.agencyId, user.id, user.role);
   return (
     <div className="space-y-6">
       <AutoRefresh seconds={20} />
-      <div className="flex items-center justify-between"><h1 className="text-2xl font-bold">Today</h1><Link href={'/scan' as any} className="rounded bg-slate-900 px-4 py-2 text-white">Open scanner</Link></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold">Today</h1><NetworkStatus /><Link href={'/scan' as any} className="rounded bg-slate-900 px-4 py-2 text-white">Open scanner</Link></div>
       {shifts.map(s => {
         const list = (s.shift_assignments ?? []) as any[];
         const inCount = list.filter(a => ['checked_in', 'checked_out'].includes(a.status)).length;
@@ -35,6 +37,8 @@ export default async function Today() {
           </section>);
       })}
       {!shifts.length && <p className="text-slate-500">No shifts scheduled today.</p>}
+          <div className="h-24 md:hidden" />
+      <StickyAction href="/scan" label="Scan check-in" hint="Point the camera at the usher QR" />
     </div>
   );
 }

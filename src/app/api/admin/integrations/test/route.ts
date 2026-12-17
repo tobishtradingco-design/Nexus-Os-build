@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guard } from '@/lib/auth';
 import { isValidExternalHttpsUrl } from '@/lib/runtime-config';
-import { isDemoMode } from '@/lib/mock-supabase';
+import { allow } from '@/lib/ratelimit';
 
 const schema = z.object({
   target: z.enum(['database', 'whatsapp', 'mpesa', 'security']),
@@ -11,6 +11,8 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   const g = await guard('users.manage');
   if (g.error) return g.error;
+  // Each test calls an external provider with live credentials; keep it from being used as a hammer.
+  if (!(await allow(`integrations-test:${g.user.id}`, 30, 3600))) return NextResponse.json({ error: 'Too many tests; try again later' }, { status: 429 });
 
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Invalid test target' }, { status: 400 });
@@ -22,7 +24,7 @@ export async function POST(req: NextRequest) {
     const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
     const svc = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
     if (!url || !anon) {
-      return NextResponse.json({ ok: true, status: 'demo', message: 'In-memory Demo Store active. Add Supabase URL & keys to connect live Postgres.' });
+      return NextResponse.json({ ok: false, status: 'incomplete', message: 'Missing: NEXT_PUBLIC_SUPABASE_URL and/or NEXT_PUBLIC_SUPABASE_ANON_KEY' });
     }
     if (!isValidExternalHttpsUrl(url)) {
       return NextResponse.json({ ok: false, status: 'error', message: 'Supabase URL must be a valid external HTTPS URL.' }, { status: 400 });
@@ -60,9 +62,9 @@ export async function POST(req: NextRequest) {
         headers: { Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(4000),
       });
-      const json = await res.json().catch(() => ({}));
+      const json = (await res.json().catch(() => ({}))) as { verified_name?: string; display_phone_number?: string };
       if (!res.ok) {
-        return NextResponse.json({ ok: false, status: 'error', message: json?.error?.message ?? `Graph API HTTP ${res.status}` });
+        return NextResponse.json({ ok: false, status: 'error', message: `Graph API rejected the credentials (HTTP ${res.status}).` });
       }
       return NextResponse.json({ ok: true, status: 'connected', message: `Connected: ${json.verified_name ?? json.display_phone_number ?? phoneId}` });
     } catch {
@@ -100,8 +102,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     status: 'ready',
-    message: isDemoMode()
-      ? 'Security secrets configured in runtime memory.'
-      : 'All signing & cron secrets are configured.',
+    message: 'All signing & cron secrets are configured.',
   });
 }

@@ -1,5 +1,4 @@
 import { notFound } from 'next/navigation';
-import BrandMark from '@/components/BrandMark';
 import { lookbookView, resolveLookbook } from '@/modules/lookbook/service';
 import HeartButton from './heart-button';
 
@@ -12,15 +11,8 @@ export default async function PublicLookbook({ params }: { params: Promise<{ tok
   if (!lb) notFound();
   const people = await lookbookView(lb.id);
   return (
-    <main className="mx-auto max-w-5xl space-y-5 p-5">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5DFD1] pb-4">
-        <div>
-          <p className="text-xs uppercase tracking-wide text-[#9C7324]">{lb.campaign}</p>
-          <h1 className="mt-1 text-2xl font-bold text-[#111318]">{lb.title}</h1>
-          <p className="text-sm text-slate-500">Tap the heart on the people you would like us to book.</p>
-        </div>
-        <BrandMark size="sm" />
-      </header>
+    <main className="mx-auto max-w-5xl space-y-4 p-5">
+      <header><p className="text-xs uppercase tracking-wide text-slate-500">{lb.campaign}</p><h1 className="text-2xl font-bold">{lb.title}</h1><p className="text-sm text-slate-500">Tap the heart on the people you would like us to book.</p></header>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {people.map(p => (
           <div key={p.id} className="overflow-hidden rounded-xl border bg-white">

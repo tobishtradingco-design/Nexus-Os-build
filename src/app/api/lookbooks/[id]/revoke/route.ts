@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { guard } from '@/lib/auth';
 import { createServiceClient } from '@/lib/db.server';
-import { campaignInAgency } from '@/lib/scope';
 
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await guard('campaign.manage');

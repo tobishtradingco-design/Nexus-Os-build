@@ -12,6 +12,7 @@ export const permissions = {
   'payroll.build': 'admin',
   'payroll.disburse': 'admin',
   'users.manage': 'owner',
+  'system.manage': 'admin',
 } as const satisfies Record<string, Role>;
 
 export type Permission = keyof typeof permissions;

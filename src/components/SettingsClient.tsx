@@ -21,17 +21,17 @@ const CATEGORIES: Array<{ id: IntegrationCategory; title: string; desc: string }
 export default function SettingsClient({
   initialFields,
   initialUsers,
-  initialDemoMode,
+  initialRuntimeEditable,
   currentUserId,
 }: {
   initialFields: IntegrationFieldStatus[];
   initialUsers: StaffRow[];
-  initialDemoMode: boolean;
+  initialRuntimeEditable: boolean;
   currentUserId: string;
 }) {
   const [tab, setTab] = useState<'secrets' | 'team'>('secrets');
   const [fields, setFields] = useState<IntegrationFieldStatus[]>(initialFields);
-  const [demoMode, setDemoMode] = useState(initialDemoMode);
+  const runtimeEditable = initialRuntimeEditable;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [savingCat, setSavingCat] = useState<string | null>(null);
   const [testingCat, setTestingCat] = useState<string | null>(null);
@@ -50,7 +50,7 @@ export default function SettingsClient({
   }, []);
 
   async function saveCategory(cat: IntegrationCategory) {
-    const keys = fields.filter(f => f.category === cat).map(f => f.key);
+    const keys = fields.filter(f => f.category === cat && f.editable).map(f => f.key);
     const values: Record<string, string> = {};
     for (const k of keys) {
       if (drafts[k]?.trim()) values[k] = drafts[k].trim();
@@ -73,7 +73,6 @@ export default function SettingsClient({
       return;
     }
     setFields(d.fields);
-    setDemoMode(Boolean(d.demoMode));
     setDrafts(prev => {
       const next = { ...prev };
       for (const k of keys) delete next[k];
@@ -94,6 +93,8 @@ export default function SettingsClient({
     if (res.ok) {
       setFields(d.fields);
       setBanner(`Generated a new 256-bit secret for ${key} on the server.`);
+    } else {
+      setBanner(d.error ?? 'Could not generate key.');
     }
   }
 
@@ -104,7 +105,6 @@ export default function SettingsClient({
     setSavingCat(null);
     if (res.ok) {
       setFields(d.fields);
-      setDemoMode(Boolean(d.demoMode));
       setBanner(`Cleared runtime override for ${key}.`);
     } else {
       setBanner(d.error ?? 'Could not clear key.');
@@ -155,6 +155,9 @@ export default function SettingsClient({
     });
     if (res.ok) {
       setUsers(prev => prev.map(u => (u.id === id ? { ...u, ...patch } : u)));
+    } else {
+      const d = await res.json().catch(() => ({}));
+      setUserMsg(d.error ?? 'Could not update user.');
     }
   }
 
@@ -196,12 +199,12 @@ export default function SettingsClient({
         <div className="space-y-6">
           <div className="grid gap-3 md:grid-cols-4">
             <div className="rounded-xl border border-[#E5DFD1] bg-white p-4">
-              <div className="text-xs text-slate-500">Runtime mode</div>
+              <div className="text-xs text-slate-500">Configuration source</div>
               <div className="mt-1 text-lg font-semibold text-[#111318]">
-                {demoMode ? 'In-Memory Demo' : 'Live Supabase'}
+                {runtimeEditable ? 'Env + runtime overrides' : 'Deployment environment'}
               </div>
               <div className="text-xs text-slate-500">
-                {demoMode ? 'Add Supabase credentials below to switch' : 'Connected to Postgres'}
+                {runtimeEditable ? 'Overrides live in server memory only (non-production)' : 'Read-only here; change values in your host settings'}
               </div>
             </div>
             <div className="rounded-xl border border-[#E5DFD1] bg-white p-4">
@@ -209,7 +212,7 @@ export default function SettingsClient({
               <div className="mt-1 text-lg font-semibold tabular-nums text-[#111318]">
                 {configuredCount} / {fields.length}
               </div>
-              <div className="text-xs text-slate-500">Write-only server storage</div>
+              <div className="text-xs text-slate-500">Secret values are never shown</div>
             </div>
             <div className="rounded-xl border border-[#E5DFD1] bg-white p-4">
               <div className="text-xs text-slate-500">WhatsApp webhook</div>
@@ -237,6 +240,7 @@ export default function SettingsClient({
             const catFields = fields.filter(f => f.category === cat.id);
             const catReady = catFields.filter(f => f.configured).length;
             const testResult = testResults[cat.id];
+            const catEditable = catFields.some(f => f.editable);
             return (
               <section key={cat.id} className="rounded-xl border border-[#E5DFD1] bg-white">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DFD1] px-5 py-4">
@@ -255,14 +259,16 @@ export default function SettingsClient({
                     >
                       {testingCat === cat.id ? 'Testing…' : 'Test connection'}
                     </button>
-                    <button
-                      type="button"
-                      disabled={savingCat === cat.id}
-                      onClick={() => saveCategory(cat.id)}
-                      className="whitespace-nowrap rounded-lg bg-[#111318] px-4 py-1.5 text-xs font-medium text-white transition hover:bg-[#1E222B] disabled:opacity-50"
-                    >
-                      {savingCat === cat.id ? 'Saving…' : 'Save section'}
-                    </button>
+                    {catEditable && (
+                      <button
+                        type="button"
+                        disabled={savingCat === cat.id}
+                        onClick={() => saveCategory(cat.id)}
+                        className="whitespace-nowrap rounded-lg bg-[#111318] px-4 py-1.5 text-xs font-medium text-white transition hover:bg-[#1E222B] disabled:opacity-50"
+                      >
+                        {savingCat === cat.id ? 'Saving…' : 'Save section'}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -293,16 +299,17 @@ export default function SettingsClient({
                         <input
                           type={field.secret ? 'password' : 'text'}
                           autoComplete="off"
+                          disabled={!field.editable}
                           value={drafts[field.key] ?? ''}
                           onChange={e => setDrafts(prev => ({ ...prev, [field.key]: e.target.value }))}
                           placeholder={
                             field.configured
                               ? field.secret
-                                ? `Configured (${field.preview}) — enter to rotate`
+                                ? field.editable ? 'Configured — enter to rotate' : 'Configured'
                                 : field.preview ?? field.placeholder
                               : field.placeholder
                           }
-                          className="w-full rounded-lg border border-[#D8D1C0] bg-[#FCFBF8] px-3 py-2 font-mono text-xs text-[#111318] outline-none focus:border-[#C59B38]"
+                          className="w-full rounded-lg border border-[#D8D1C0] bg-[#FCFBF8] px-3 py-2 font-mono text-xs text-[#111318] outline-none focus:border-[#C59B38] disabled:cursor-not-allowed disabled:opacity-70"
                         />
                       </div>
 
@@ -374,7 +381,7 @@ export default function SettingsClient({
                       {u.active !== false ? 'Active' : 'Disabled'}
                     </td>
                     <td className="pr-3 text-right">
-                      {u.id !== currentUserId && (
+                      {u.id !== currentUserId && u.role !== 'owner' && (
                         <button
                           type="button"
                           onClick={() => updateStaff(u.id, { active: u.active === false })}

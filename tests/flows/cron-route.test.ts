@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const m = vi.hoisted(() => ({ runPulseTick: vi.fn(), prune: vi.fn(), sweeps: vi.fn(), hourly: vi.fn() }));
+import { createMockDb } from '../helpers/mock-db';
+
+const m = vi.hoisted(() => ({ runPulseTick: vi.fn(), prune: vi.fn(), sweeps: vi.fn(), hourly: vi.fn(), db: null as any }));
+vi.mock('@/lib/db.server', () => ({ createServiceClient: () => m.db.client }));
 vi.mock('@/modules/maintenance/prune', () => ({ pruneExpired: m.prune }));
 vi.mock('@/modules/ops/sweeps', () => ({ runSweeps: m.sweeps, runHourly: m.hourly }));
 vi.mock('@/modules/attendance/pulse-scheduler', () => ({ runPulseTick: m.runPulseTick }));
@@ -10,7 +13,7 @@ import { GET } from '@/app/api/cron/pulse/route';
 
 const req = (auth?: string) => new NextRequest('http://localhost/api/cron/pulse', { headers: auth ? { authorization: auth } : {} });
 let prev: string | undefined;
-beforeEach(() => { prev = process.env.CRON_SECRET; process.env.CRON_SECRET = 'cron-secret-123456'; m.runPulseTick.mockResolvedValue({ expired: 0, issued: 2, considered: 5 }); m.prune.mockResolvedValue(true); m.sweeps.mockResolvedValue(null); m.hourly.mockResolvedValue({ scored: 4 }); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-16T10:30:00Z')); });
+beforeEach(() => { m.db = createMockDb({ 'system_job_runs.insert': { data: { id: 'run1' } }, 'rpc.sync_shift_statuses': { data: 3 } }); prev = process.env.CRON_SECRET; process.env.CRON_SECRET = 'cron-secret-123456'; m.runPulseTick.mockResolvedValue({ expired: 0, issued: 2, considered: 5 }); m.prune.mockResolvedValue(true); m.sweeps.mockResolvedValue(null); m.hourly.mockResolvedValue({ scored: 4 }); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-16T10:30:00Z')); });
 afterEach(() => { vi.useRealTimers(); if (prev === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = prev; });
 
 describe('GET /api/cron/pulse', () => {
@@ -30,8 +33,9 @@ describe('GET /api/cron/pulse', () => {
   it('runs the tick and returns its summary', async () => {
     const res = await GET(req('Bearer cron-secret-123456'));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ expired: 0, issued: 2, considered: 5 });
+    expect(await res.json()).toEqual({ expired: 0, issued: 2, considered: 5, shiftStatusTransitions: 3 });
     expect(m.runPulseTick).toHaveBeenCalledTimes(1);
+    expect(m.db.find('system_job_runs', 'update')?.args[0]).toMatchObject({ status: 'succeeded' });
     expect(m.prune).not.toHaveBeenCalled();
   });
   it('prunes expired data once an hour', async () => {

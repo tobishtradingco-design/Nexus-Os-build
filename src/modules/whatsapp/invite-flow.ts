@@ -130,6 +130,8 @@ async function acceptInvite(phone: string, talentId: string, shiftId: string, co
     .select('*, campaigns(name), campaign_locations(name, address)')
     .eq('id', shiftId).single();
   if (!shift || ['cancelled', 'completed'].includes(shift.status) || (shift.ends_at && new Date(shift.ends_at).getTime() < Date.now())) return sendText(phone, 'This shift is no longer available.');
+  const { data: unavailable } = await supabase.from('talent_availability').select('id').eq('talent_id', talentId).eq('availability', 'unavailable').lt('starts_at', shift.ends_at).gt('ends_at', shift.starts_at).limit(1);
+  if (unavailable?.length) return sendText(phone, 'You have marked yourself unavailable during this shift. Please contact your coordinator if this needs to change.');
   const { data: inv } = await supabase.from('shift_invites').select('expires_at').eq('shift_id', shiftId).eq('talent_id', talentId).maybeSingle();
   if (inv?.expires_at && new Date(inv.expires_at).getTime() < Date.now()) return sendText(phone, 'This invite has expired. Please ask your coordinator to send it again.');
 
@@ -155,6 +157,7 @@ async function acceptInvite(phone: string, talentId: string, shiftId: string, co
     accepted_at: new Date().toISOString(),
   }, { onConflict: 'shift_id,talent_id' }).select().single();
   if ((error as any)?.code === 'SH001') return putOnStandby(phone, shiftId, talentId, conversationId);
+  if ((error as any)?.code === '23P01') return sendText(phone, 'You already have another confirmed shift during these hours. Please contact your coordinator.');
   if (error) throw error;
 
   await supabase.from('shift_invites').update({ response: 'accepted', responded_at: new Date().toISOString() })

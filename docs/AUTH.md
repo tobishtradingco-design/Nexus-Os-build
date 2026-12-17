@@ -28,20 +28,14 @@ values ('<auth user id>', '<agency id>', 'Owner Name', 'owner');
 
 ## Demo accounts (local and staging only)
 
-`DEMO_SEED=1 npm run seed:demo` creates four accounts, one per role, with the password
-`Nexpulse#2026` unless `DEMO_PASSWORD` is set. It needs the seeded agency, so run
-`supabase/seed.sql` first.
+Set `DEMO_PASSWORD` to a unique password of at least 12 characters, then run
+`DEMO_SEED=1 npm run seed:demo`. The script refuses to run without this explicit
+secret and requires the seeded agency (`supabase/seed.sql`) to exist first.
 
-| Role | Email | Password |
-|---|---|---|
-| owner | owner@demo.nexpulse.co.ke | Nexpulse#2026 |
-| admin | admin@demo.nexpulse.co.ke | Nexpulse#2026 |
-| manager | manager@demo.nexpulse.co.ke | Nexpulse#2026 |
-| supervisor | supervisor@demo.nexpulse.co.ke | Nexpulse#2026 |
+The script creates one account per role. It prints account emails but never prints
+the password. Store `DEMO_PASSWORD` in a local secret manager or deployment secret;
+never commit it to source control.
 
 Safeguards: the script exits unless `DEMO_SEED=1`, and refuses to run when
 `NODE_ENV=production` unless `ALLOW_DEMO_SEED=1` is also set. If an account already
-exists it reuses it, so the script can be run twice. Delete the accounts, or change
-the password, before using a live project for a client demo. These credentials must
-never be committed to a public repository.
-
+exists it reuses it. Delete staging accounts before using a live project for a client demo.

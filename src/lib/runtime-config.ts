@@ -23,7 +23,7 @@ export const INTEGRATION_CATALOG: readonly IntegrationFieldDef[] = [
     secret: false,
     required: true,
     placeholder: 'https://your-project.supabase.co',
-    hint: 'Primary Postgres & Auth endpoint (leave empty for Demo Mode)',
+    hint: 'Primary Postgres & Auth endpoint (set in the deployment environment)',
   },
   {
     key: 'NEXT_PUBLIC_SUPABASE_ANON_KEY',
@@ -199,18 +199,34 @@ export const INTEGRATION_CATALOG: readonly IntegrationFieldDef[] = [
   },
 ] as const;
 
-const ALLOWED_KEYS = new Set(INTEGRATION_CATALOG.map(f => f.key));
+/**
+ * Runtime overrides write into this server process's memory only: they are lost on restart and are not shared between
+ * serverless instances. They are therefore disabled unless RUNTIME_INTEGRATION_CONFIG=1 is set outside production.
+ * Database keys and NEXT_PUBLIC_* keys are never runtime-editable: the public ones are inlined at build time, and
+ * repointing the database at runtime would hand the service-role key to whatever URL was entered.
+ */
+export function runtimeConfigEnabled(): boolean {
+  return process.env.RUNTIME_INTEGRATION_CONFIG === '1' && process.env.NODE_ENV !== 'production';
+}
+
+const isRuntimeEditable = (f: IntegrationFieldDef) => f.category !== 'database' && !f.key.startsWith('NEXT_PUBLIC_');
+
+const ALLOWED_KEYS = new Set(INTEGRATION_CATALOG.filter(isRuntimeEditable).map(f => f.key));
 
 function getRuntimeOverrides(): Map<string, string> {
-  const g = globalThis as any;
+  const g = globalThis as typeof globalThis & { __nexpulseRuntimeEnv?: Map<string, string> };
   if (!g.__nexpulseRuntimeEnv) g.__nexpulseRuntimeEnv = new Map<string, string>();
-  return g.__nexpulseRuntimeEnv as Map<string, string>;
+  return g.__nexpulseRuntimeEnv;
 }
 
-function maskSecret(val: string): string {
-  if (val.length <= 8) return '••••••••';
-  return `••••••••${val.slice(-4)}`;
+/** Test helper: forget every runtime override. */
+export function resetRuntimeOverrides() {
+  for (const k of getRuntimeOverrides().keys()) delete process.env[k];
+  getRuntimeOverrides().clear();
 }
+
+// Secrets are never echoed back, not even a suffix.
+const maskSecret = () => '••••••••';
 
 export interface IntegrationFieldStatus {
   key: string;
@@ -221,6 +237,8 @@ export interface IntegrationFieldStatus {
   placeholder: string;
   hint: string;
   generatable: boolean;
+  /** True when this key may be set from the Settings page in the current environment. */
+  editable: boolean;
   configured: boolean;
   source: 'env' | 'runtime' | 'unset';
   preview: string | null;
@@ -239,7 +257,7 @@ export function getIntegrationStatuses(): IntegrationFieldStatus[] {
     const preview = !configured
       ? null
       : field.secret
-        ? maskSecret(raw.trim())
+        ? maskSecret()
         : raw.trim();
 
     return {
@@ -250,7 +268,8 @@ export function getIntegrationStatuses(): IntegrationFieldStatus[] {
       required: field.required,
       placeholder: field.placeholder,
       hint: field.hint,
-      generatable: Boolean(field.generatable),
+      generatable: Boolean(field.generatable) && runtimeConfigEnabled() && ALLOWED_KEYS.has(field.key),
+      editable: runtimeConfigEnabled() && ALLOWED_KEYS.has(field.key),
       configured,
       source,
       preview,
@@ -259,6 +278,7 @@ export function getIntegrationStatuses(): IntegrationFieldStatus[] {
 }
 
 export function setRuntimeIntegrationValues(entries: Record<string, string>): string[] {
+  if (!runtimeConfigEnabled()) return [];
   const overrides = getRuntimeOverrides();
   const updated: string[] = [];
   for (const [k, v] of Object.entries(entries)) {
@@ -273,7 +293,7 @@ export function setRuntimeIntegrationValues(entries: Record<string, string>): st
 }
 
 export function clearRuntimeIntegrationValue(key: string): boolean {
-  if (!ALLOWED_KEYS.has(key)) return false;
+  if (!runtimeConfigEnabled() || !ALLOWED_KEYS.has(key)) return false;
   const overrides = getRuntimeOverrides();
   if (overrides.has(key)) {
     overrides.delete(key);
@@ -285,7 +305,7 @@ export function clearRuntimeIntegrationValue(key: string): boolean {
 
 export function generateServerSecretForKey(key: string): boolean {
   const def = INTEGRATION_CATALOG.find(f => f.key === key && f.generatable);
-  if (!def) return false;
+  if (!def || !runtimeConfigEnabled() || !ALLOWED_KEYS.has(key)) return false;
   const val = crypto.randomBytes(32).toString('hex');
   setRuntimeIntegrationValues({ [key]: val });
   return true;

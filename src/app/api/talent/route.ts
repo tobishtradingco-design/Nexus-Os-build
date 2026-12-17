@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guard } from '@/lib/auth';
 import { createServiceClient } from '@/lib/db.server';
-import { campaignInAgency } from '@/lib/scope';
 import { normalizePhone } from '@/modules/whatsapp/normalize';
 
 const list = z.array(z.string().max(40)).max(12).optional();

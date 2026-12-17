@@ -30,6 +30,7 @@ export function createMockDb(config: Record<string, Handler> = {}) {
         return (...args: unknown[]) => {
           chain.push(prop);
           if (!locked && WRITES.includes(prop)) { op = prop; opArgs = args; locked = true; }
+          else if (!locked && prop === 'select') opArgs = args; // read columns, so a handler can tell two selects on one table apart
           if (prop === 'single' || prop === 'maybeSingle') {
             const r = resolve({ table, op, args: opArgs, chain });
             return Promise.resolve({ ...r, data: Array.isArray(r.data) ? (r.data[0] ?? null) : r.data });
