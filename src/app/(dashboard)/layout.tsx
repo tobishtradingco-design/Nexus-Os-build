@@ -2,7 +2,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { redirect } from 'next/navigation';
 import { getSessionUser } from '@/lib/auth';
-import { atLeast } from '@/lib/rbac';
+import { atLeast, can } from '@/lib/rbac';
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUser();
@@ -21,6 +21,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     ['/logistics', 'Logistics', atLeast(user.role, 'manager')],
     ['/archive', 'Archive', atLeast(user.role, 'manager')],
     ['/admin', 'Admin', atLeast(user.role, 'admin')],
+    ['/settings', 'Settings', can(user.role, 'users.manage')],
     ['/gate', 'Gate', atLeast(user.role, 'supervisor')],
     ['/route', 'Route', atLeast(user.role, 'supervisor')],
     ['/assets/scan', 'Asset scan', atLeast(user.role, 'supervisor') && !atLeast(user.role, 'manager')],
