@@ -94,6 +94,7 @@ describe('Hydration-deterministic formatters & Dev/Admin remaining secrets', () 
             MPESA_CONSUMER_SECRET: rawMpesaSecret,
           },
           persistToVault: true,
+          environment: 'demo',
         }),
       }),
     );
@@ -126,22 +127,23 @@ describe('Hydration-deterministic formatters & Dev/Admin remaining secrets', () 
         body: JSON.stringify({
           generateKey: 'CRON_SECRET',
           persistToVault: true,
+          environment: 'demo',
         }),
       }),
     );
     expect(genRes.status).toBe(200);
-    const resolvedCron = await getSecret('CRON_SECRET', { agencyId: DEMO_USERS.owner.agencyId });
+    const resolvedCron = await getSecret('CRON_SECRET', { agencyId: DEMO_USERS.owner.agency_id });
     expect(resolvedCron.found).toBe(true);
     expect(resolvedCron.value).toMatch(/^[a-f0-9]{64}$/);
 
     // Clear with clearVault=true removes both runtime and vault entry
     const delRes = await integrationsDelete(
-      new NextRequest('http://127.0.0.1:3000/api/admin/integrations?key=WHATSAPP_TOKEN&clearVault=true', {
+      new NextRequest('http://127.0.0.1:3000/api/admin/integrations?key=WHATSAPP_TOKEN&clearVault=true&environment=demo', {
         method: 'DELETE',
       }),
     );
     expect(delRes.status).toBe(200);
-    const afterClear = await getSecret('WHATSAPP_TOKEN', { agencyId: DEMO_USERS.owner.agencyId });
+    const afterClear = await getSecret('WHATSAPP_TOKEN', { agencyId: DEMO_USERS.owner.agency_id });
     expect(afterClear.found).toBe(false);
   });
 
