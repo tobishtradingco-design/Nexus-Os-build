@@ -1,5 +1,6 @@
 import { createServiceClient } from '@/lib/db.server';
 import { allow, hashIp } from '@/lib/ratelimit';
+import { getSecret } from '@/modules/secrets/desk';
 import { normalizePhone } from '@/modules/whatsapp/normalize';
 import { sendTemplate } from '@/modules/whatsapp/client';
 import { templateNames } from '@/modules/whatsapp/messages';
@@ -24,6 +25,7 @@ export async function startLead(i: { code: string; phone: string; name?: string;
   if (!i.consent) return { ok: false, reason: 'consent_required' };
   const phone = normalizePhone(i.phone);
   if (!KE_MOBILE.test(phone)) return { ok: false, reason: 'invalid_phone' };
+  await getSecret('APP_SIGNING_SECRET');
   const ipHash = hashIp(i.ip);
   if (!(await allow(`lead:ip:${ipHash}`, 20, 3600)) || !(await allow(`lead:phone:${phone}`, 3, 3600)) || !(await allow(`lead:code:${i.code}`, 500, 3600))) return { ok: false, reason: 'rate_limited' };
 
@@ -62,6 +64,7 @@ export async function startLead(i: { code: string; phone: string; name?: string;
 export type VerifyResult = { ok: true } | { ok: false; reason: 'rate_limited' | 'invalid' | 'expired' };
 
 export async function verifyLead(i: { leadId: string; code: string; ip: string }): Promise<VerifyResult> {
+  await getSecret('APP_SIGNING_SECRET');
   if (!(await allow(`otp:verify:${i.leadId}`, 5, 600)) || !(await allow(`otp:ip:${hashIp(i.ip)}`, 60, 3600))) return { ok: false, reason: 'rate_limited' };
   const db = createServiceClient();
   const { data: otp } = await db.from('otp_verifications').select('id, code_hash, expires_at, verified_at').eq('lead_id', i.leadId).order('expires_at', { ascending: false }).limit(1).maybeSingle();

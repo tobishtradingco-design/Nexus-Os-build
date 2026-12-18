@@ -1,17 +1,7 @@
 import crypto from 'crypto';
+import { DEMO_COOKIE_NAME, isDemoMode, isSupabaseConfigured } from './demo-config';
 
-export const DEMO_COOKIE_NAME = 'nexpulse_demo_user';
-
-export function isSupabaseConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  );
-}
-
-export function isDemoMode(): boolean {
-  return !process.env.VITEST && !isSupabaseConfigured();
-}
+export { DEMO_COOKIE_NAME, isDemoMode, isSupabaseConfigured };
 
 export interface DemoUser {
   id: string;
@@ -80,11 +70,70 @@ export const DEMO_USERS: Record<string, DemoUser> = {
   },
 };
 
+export const DEMO_USER_IDS = new Set(Object.values(DEMO_USERS).map(u => u.id));
+export const DEMO_QUICK_ROLES = ['owner', 'manager', 'supervisor', 'super_admin', 'security_admin', 'finance_admin'] as const;
+export type DemoQuickRole = (typeof DEMO_QUICK_ROLES)[number];
+
+export function isDemoSeedUser(user: { id?: string | null }): boolean {
+  return Boolean(user?.id && DEMO_USER_IDS.has(user.id));
+}
+
+function getDemoPasswordMap(): Map<string, string> {
+  const g = globalThis as any;
+  if (!g.__nexpulseDemoPasswords) {
+    g.__nexpulseDemoPasswords = new Map<string, string>();
+  }
+  return g.__nexpulseDemoPasswords as Map<string, string>;
+}
+
+export function setDemoPasswordHash(email: string, rawPassword: string) {
+  const norm = email.trim().toLowerCase();
+  if (!norm || !rawPassword) return;
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(rawPassword, salt, 64).toString('hex');
+  getDemoPasswordMap().set(norm, `${salt}:${derived}`);
+}
+
+export function hasDemoPasswordHash(email: string): boolean {
+  return getDemoPasswordMap().has(email.trim().toLowerCase());
+}
+
+export function verifyDemoPassword(email: string, rawPassword: string): boolean {
+  const stored = getDemoPasswordMap().get(email.trim().toLowerCase());
+  if (!stored) return false;
+  const [salt, hex] = stored.split(':');
+  if (!salt || !hex) return false;
+  const actual = crypto.scryptSync(rawPassword, salt, 64);
+  const expected = Buffer.from(hex, 'hex');
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+export function deleteDemoPasswordHash(email?: string | null) {
+  if (!email) return;
+  getDemoPasswordMap().delete(email.trim().toLowerCase());
+}
+
+export function getActiveDemoRoles(): DemoQuickRole[] {
+  const store = getStore();
+  const activeDemoIds = new Set(
+    (store.users ?? [])
+      .filter(u => u.active !== false && DEMO_USER_IDS.has(u.id))
+      .map(u => u.id),
+  );
+  return DEMO_QUICK_ROLES.filter(role => activeDemoIds.has(DEMO_USERS[role].id));
+}
+
 export function resolveDemoUser(cookieVal?: string | null): DemoUser | null {
   if (!cookieVal) return null;
-  if (cookieVal in DEMO_USERS) return DEMO_USERS[cookieVal];
   const store = getStore();
-  const dbUser = (store.users ?? []).find(u => u.id === cookieVal || u.email === cookieVal);
+  const norm = cookieVal.trim().toLowerCase();
+  const dbUser = (store.users ?? []).find(
+    u =>
+      u.id === cookieVal ||
+      String(u.email ?? '').toLowerCase() === norm ||
+      (DEMO_USER_IDS.has(u.id) && u.role === cookieVal),
+  );
   if (dbUser && dbUser.active !== false) {
     return {
       id: dbUser.id,
@@ -382,6 +431,7 @@ function createInitialStore(): Store {
     ],
     secret_records: [],
     secret_versions: [],
+    secrets_desk: [],
     admin_config: [
       { id: 'cfg-1', agency_id: agencyId, config_key: 'ops.geofence_default_radius_m', typed_value: 150, scope_type: 'agency', scope_id: agencyId, environment: 'staging', version: 1, updated_by: DEMO_USERS.owner.id, updated_at: iso(-10000), created_at: iso(-10000) },
       { id: 'cfg-2', agency_id: agencyId, config_key: 'ops.pulse_window_minutes', typed_value: 10, scope_type: 'agency', scope_id: agencyId, environment: 'staging', version: 1, updated_by: DEMO_USERS.owner.id, updated_at: iso(-10000), created_at: iso(-10000) },
@@ -826,14 +876,29 @@ export function createMockSupabaseClient(demoUser: DemoUser | null = null) {
     },
     auth: {
       admin: {
-        async createUser({ email }: { email: string; password: string; email_confirm?: boolean }) {
+        async createUser({ email, password }: { email: string; password: string; email_confirm?: boolean }) {
+          const norm = email.trim().toLowerCase();
+          if ((store.users ?? []).some(u => String(u.email ?? '').toLowerCase() === norm)) {
+            return { data: { user: null }, error: { message: 'A user with this email already exists' } };
+          }
           const id = crypto.randomUUID();
-          return { data: { user: { id, email } }, error: null };
+          setDemoPasswordHash(norm, password);
+          return { data: { user: { id, email: norm } }, error: null };
+        },
+        async updateUserById(id: string, attrs: { password?: string; email?: string }) {
+          const target = (store.users ?? []).find(u => u.id === id);
+          if (!target) return { data: { user: null }, error: { message: 'User not found' } };
+          if (attrs.password && target.email) {
+            setDemoPasswordHash(target.email, attrs.password);
+          }
+          return { data: { user: { id: target.id, email: target.email } }, error: null };
         },
         async listUsers() {
           return { data: { users: (store.users ?? []).map(u => ({ id: u.id, email: u.email })) }, error: null };
         },
         async deleteUser(id: string) {
+          const target = (store.users ?? []).find(u => u.id === id);
+          if (target?.email) deleteDemoPasswordHash(target.email);
           store.users = (store.users ?? []).filter(u => u.id !== id);
           return { data: {}, error: null };
         },
@@ -848,8 +913,19 @@ export function createMockSupabaseClient(demoUser: DemoUser | null = null) {
           error: null,
         };
       },
-      async signInWithPassword({ email }: { email: string; password: string }) {
-        const matched = Object.values(DEMO_USERS).find(u => u.email.toLowerCase() === email.toLowerCase()) ?? DEMO_USERS.owner;
+      async signInWithPassword({ email, password }: { email: string; password: string }) {
+        const norm = email.trim().toLowerCase();
+        const matched = (store.users ?? []).find(
+          u => String(u.email ?? '').toLowerCase() === norm && u.active !== false,
+        );
+        if (!matched) {
+          return { data: { user: null }, error: { message: 'Invalid login credentials' } };
+        }
+        if (hasDemoPasswordHash(norm) || !DEMO_USER_IDS.has(matched.id)) {
+          if (!verifyDemoPassword(norm, password)) {
+            return { data: { user: null }, error: { message: 'Invalid login credentials' } };
+          }
+        }
         return { data: { user: { id: matched.id, email: matched.email } }, error: null };
       },
       async signOut() {

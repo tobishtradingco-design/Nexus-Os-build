@@ -24,6 +24,7 @@ export default function AdminConsoleClient(props: {
   initialSecrets: any;
   initialConfig: any;
   initialUsers: any[];
+  initialMockSecretsCount?: number;
   initialSupervisors: { supervisors: any[]; campaigns: any[]; assignments: any[] };
   initialOps: { assignments: any[] };
   roleMatrix: Array<{ role: string; permissions: string[] }>;
@@ -44,6 +45,10 @@ export default function AdminConsoleClient(props: {
   const [secretsData, setSecretsData] = useState(props.initialSecrets);
   const [configData, setConfigData] = useState(props.initialConfig);
   const [users, setUsers] = useState<any[]>(props.initialUsers);
+  const [mockSecretsCount, setMockSecretsCount] = useState<number>(props.initialMockSecretsCount ?? 0);
+  const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
+  const [confirmPurgeDemo, setConfirmPurgeDemo] = useState(false);
+  const [purgeIncludeMocks, setPurgeIncludeMocks] = useState(true);
   const [supData, setSupData] = useState(props.initialSupervisors);
   const [opsAssignments, setOpsAssignments] = useState<any[]>(props.initialOps.assignments);
 
@@ -232,6 +237,14 @@ export default function AdminConsoleClient(props: {
     await refreshAll();
   }
 
+  async function refreshUsersDirectory() {
+    const uRes = await fetch('/api/admin/users').then(r => (r.ok ? r.json() : null)).catch(() => null);
+    if (uRes?.users) setUsers(uRes.users);
+    if (uRes?.summary && typeof uRes.summary.mockCredentialsCount === 'number') {
+      setMockSecretsCount(uRes.summary.mockCredentialsCount);
+    }
+  }
+
   async function handleCreateUser(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -244,9 +257,8 @@ export default function AdminConsoleClient(props: {
     setBusy(false);
     if (!res.ok) return flash('err', d.error ?? 'Could not create user');
     setUserForm({ fullName: '', email: '', phone: '', role: 'supervisor', password: '' });
-    const uRes = await fetch('/api/admin/users').then(r => r.json());
-    if (uRes.users) setUsers(uRes.users);
-    flash('ok', 'Account provisioned and logged.');
+    await refreshUsersDirectory();
+    flash('ok', 'Custom account provisioned and ready to sign in.');
   }
 
   async function handleToggleUserActive(id: string, active: boolean) {
@@ -259,6 +271,45 @@ export default function AdminConsoleClient(props: {
     if (!res.ok) return flash('err', d.error ?? 'Update failed');
     setUsers(prev => prev.map(u => (u.id === id ? { ...u, active } : u)));
     flash('ok', active ? 'Account restored.' : 'Account suspended.');
+  }
+
+  async function handleDeleteUser(id: string) {
+    setBusy(true);
+    const res = await fetch(`/api/admin/users?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    const d = await res.json().catch(() => ({}));
+    setBusy(false);
+    setConfirmDeleteUserId(null);
+    if (!res.ok) return flash('err', d.error ?? 'Could not delete login');
+    await refreshUsersDirectory();
+    flash('ok', d.wasDemoSeed ? 'Demo login deleted permanently.' : 'User login deleted permanently.');
+    router.refresh();
+  }
+
+  async function handlePurgeDemoLogins() {
+    setBusy(true);
+    const res = await fetch('/api/admin/users', {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'purge_demo_logins_and_credentials',
+        includeMockCredentials: purgeIncludeMocks,
+      }),
+    });
+    const d = await res.json().catch(() => ({}));
+    setBusy(false);
+    setConfirmPurgeDemo(false);
+    if (!res.ok) return flash('err', d.error ?? 'Could not clear demo logins');
+    await refreshUsersDirectory();
+    const tail = d.skippedCurrentSession
+      ? ' Sign out and sign in with your custom login to delete your remaining signed-in demo account too.'
+      : '';
+    flash(
+      'ok',
+      `Removed ${d.deletedDemoCount ?? 0} demo login(s) and ${d.clearedMockSecretsCount ?? 0} mock credential(s).${tail}`,
+    );
+    router.refresh();
   }
 
   async function handleAssignSupervisor(e: React.FormEvent) {
@@ -471,21 +522,31 @@ export default function AdminConsoleClient(props: {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex gap-1.5 overflow-x-auto rounded-xl border border-[#E5DFD1] bg-white p-1.5">
-        {TABS.map(t => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => { setTab(t.id); setNotice(null); }}
-            className={`min-h-[44px] whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-              tab === t.id
-                ? 'bg-[#111318] text-white'
-                : 'text-slate-600 hover:bg-[#FAF6EA] hover:text-[#111318]'
-            }`}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5DFD1] bg-white p-1.5">
+        <div className="flex gap-1.5 overflow-x-auto">
+          {TABS.map(t => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => { setTab(t.id); setNotice(null); }}
+              className={`min-h-[44px] whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                tab === t.id
+                  ? 'bg-[#111318] text-white'
+                  : 'text-slate-600 hover:bg-[#FAF6EA] hover:text-[#111318]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {hasPerm('secrets.read_metadata') && (
+          <Link
+            href="/secrets-desk"
+            className="whitespace-nowrap rounded-lg border border-[#C59B38] bg-[#FAF6EA] px-3 py-2 text-xs font-semibold text-[#111318] hover:bg-[#F3EBD1]"
           >
-            {t.label}
-          </button>
-        ))}
+            Open Secrets Desk
+          </Link>
+        )}
       </div>
 
       {notice && (
@@ -982,11 +1043,19 @@ export default function AdminConsoleClient(props: {
       )}
 
       {/* TAB 3: USERS, ROLES & SUPERVISOR SCOPE */}
-      {tab === 'access' && (
+      {tab === 'access' && (() => {
+        const demoUsers = users.filter((u: any) => Boolean(u.isDemoSeed));
+        const customAdmins = users.filter(
+          (u: any) => !u.isDemoSeed && u.active !== false && ['owner', 'super_admin'].includes(String(u.role)),
+        );
+        return (
         <div className="space-y-6">
           {hasPerm('users.manage') && (
             <form onSubmit={handleCreateUser} className="rounded-xl border border-[#E5DFD1] bg-white p-5 space-y-3">
-              <h2 className="text-base font-semibold text-[#111318]">Provision Named Staff Account</h2>
+              <h2 className="text-base font-semibold text-[#111318]">Provision Named Staff Login</h2>
+              <p className="text-xs text-slate-600">
+                Add your own Owner, Admin, Manager, or Supervisor logins first before removing demo logins and credentials.
+              </p>
               <div className="grid gap-3 md:grid-cols-5">
                 <input
                   required
@@ -1008,13 +1077,14 @@ export default function AdminConsoleClient(props: {
                   onChange={e => setUserForm(f => ({ ...f, role: e.target.value }))}
                   className="rounded-lg border border-[#D8D1C0] bg-white p-2.5 text-sm"
                 >
-                  <option value="supervisor">Supervisor</option>
+                  {props.currentUser.role === 'owner' && <option value="owner">Owner (Root Admin)</option>}
+                  <option value="super_admin">Super Admin</option>
+                  <option value="security_admin">Security Admin</option>
+                  <option value="finance_admin">Finance Admin</option>
+                  <option value="admin">Finance / Ops Admin</option>
                   <option value="manager">Manager</option>
                   <option value="auditor">Auditor (Read-Only)</option>
-                  <option value="admin">Finance / Ops Admin</option>
-                  <option value="finance_admin">Finance Admin</option>
-                  <option value="security_admin">Security Admin</option>
-                  <option value="super_admin">Super Admin</option>
+                  <option value="supervisor">Supervisor</option>
                 </select>
                 <input
                   required
@@ -1032,6 +1102,70 @@ export default function AdminConsoleClient(props: {
             </form>
           )}
 
+          {hasPerm('users.manage') && (
+            <div className="rounded-xl border border-[#E5DFD1] bg-white p-5 space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-semibold text-[#111318]">Demo Logins &amp; Credentials Cleanup</h2>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Active demo logins: <strong className="tabular-nums text-[#111318]">{demoUsers.length}</strong> · Custom active Owners/Super Admins:{' '}
+                    <strong className="tabular-nums text-[#111318]">{customAdmins.length}</strong> · Mock Secrets Desk entries:{' '}
+                    <strong className="tabular-nums text-[#111318]">{mockSecretsCount}</strong>
+                  </p>
+                  {customAdmins.length === 0 && demoUsers.length > 0 && (
+                    <p className="mt-1.5 text-xs text-amber-800">
+                      Provision at least one custom Owner or Super Admin login above first so removing demo logins cannot lock you out.
+                    </p>
+                  )}
+                </div>
+
+                {demoUsers.length > 0 || mockSecretsCount > 0 ? (
+                  confirmPurgeDemo ? (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2">
+                      <span className="text-xs font-medium text-red-900">Confirm permanent deletion?</span>
+                      <button
+                        type="button"
+                        disabled={busy || customAdmins.length === 0}
+                        onClick={handlePurgeDemoLogins}
+                        className="min-h-[38px] rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-40"
+                      >
+                        Yes, Delete Demo Logins &amp; Creds
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmPurgeDemo(false)}
+                        className="min-h-[38px] rounded-lg border border-[#D8D1C0] bg-white px-3 py-1.5 text-xs font-medium text-[#111318]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy || customAdmins.length === 0}
+                      onClick={() => setConfirmPurgeDemo(true)}
+                      className="min-h-[44px] rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Delete Demo Logins &amp; Mock Credentials
+                    </button>
+                  )
+                ) : (
+                  <span className="text-xs font-medium text-emerald-700">
+                    All demo logins and mock credentials have been removed.
+                  </span>
+                )}
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={purgeIncludeMocks}
+                  onChange={e => setPurgeIncludeMocks(e.target.checked)}
+                />
+                Also clear all Demo/Mock Secrets from Secrets Desk &amp; runtime credentials
+              </label>
+            </div>
+          )}
+
           <div className="rounded-xl border border-[#E5DFD1] bg-white p-5">
             <h2 className="text-base font-semibold text-[#111318]">Agency User Directory</h2>
             <div className="mt-3 overflow-x-auto">
@@ -1041,8 +1175,9 @@ export default function AdminConsoleClient(props: {
                     <th className="p-2.5">Name</th>
                     <th className="p-2.5">Email</th>
                     <th className="p-2.5">Role</th>
+                    <th className="p-2.5">Origin</th>
                     <th className="p-2.5">Status</th>
-                    <th className="p-2.5 text-right">Action</th>
+                    <th className="p-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EFECE4]">
@@ -1051,17 +1186,53 @@ export default function AdminConsoleClient(props: {
                       <td className="p-2.5 font-medium text-[#111318]">{u.full_name}</td>
                       <td className="p-2.5 text-slate-600">{u.email ?? '—'}</td>
                       <td className="p-2.5 capitalize">{String(u.role).replace('_', ' ')}</td>
-                      <td className="p-2.5">{u.active !== false ? 'Active' : 'Suspended'}</td>
+                      <td className="p-2.5 text-slate-600">{u.isDemoSeed ? 'Demo seed' : 'Custom login'}</td>
+                      <td className={`p-2.5 ${u.active !== false ? 'text-emerald-700' : 'text-slate-400'}`}>
+                        {u.active !== false ? 'Active' : 'Suspended'}
+                      </td>
                       <td className="p-2.5 text-right">
-                        {hasPerm('users.manage') && u.id !== props.currentUser.id && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleUserActive(u.id, u.active === false)}
-                            className="rounded border border-[#D8D1C0] px-2.5 py-1 text-xs hover:border-[#C59B38]"
-                          >
-                            {u.active !== false ? 'Suspend' : 'Restore'}
-                          </button>
-                        )}
+                        {u.id === props.currentUser.id ? (
+                          <span className="text-[11px] text-slate-500">Current session</span>
+                        ) : hasPerm('users.manage') ? (
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleToggleUserActive(u.id, u.active === false)}
+                              className="rounded border border-[#D8D1C0] px-2.5 py-1 text-xs hover:border-[#C59B38] disabled:opacity-40"
+                            >
+                              {u.active !== false ? 'Suspend' : 'Restore'}
+                            </button>
+                            {confirmDeleteUserId === u.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleDeleteUser(u.id)}
+                                  className="rounded bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-40"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteUserId(null)}
+                                  className="rounded border border-[#D8D1C0] px-2 py-1 text-xs"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setConfirmDeleteUserId(u.id)}
+                                className="rounded border border-red-200 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        ) : null}
                       </td>
                     </tr>
                   ))}
@@ -1140,7 +1311,8 @@ export default function AdminConsoleClient(props: {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 4: OPERATIONS & FINANCE GOVERNANCE */}
       {tab === 'operations' && (

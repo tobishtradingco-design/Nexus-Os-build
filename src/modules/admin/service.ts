@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/db.server';
 import { getIntegrationStatuses, isValidExternalHttpsUrl } from '@/lib/runtime-config';
 import { isDemoMode } from '@/lib/mock-supabase';
 import { getRootKeyStatus, redactSensitiveFields } from '@/modules/secrets/crypto';
+import { getSecretValue, warmSecretsCache } from '@/modules/secrets/desk';
 import { recordAdminEvent } from '@/modules/secrets/service';
 import {
   ADMIN_MODULE_REGISTRY,
@@ -618,10 +619,12 @@ export async function applyAttendanceManualOverride(params: {
 }
 
 export async function runHealthChecks(agencyId: string, actorId: string) {
+  await warmSecretsCache(agencyId);
   const db = createServiceClient();
   const now = new Date().toISOString();
   const statuses = getIntegrationStatuses();
   const byKey = new Map(statuses.map(s => [s.key, s]));
+  const mpesaEnv = (await getSecretValue('MPESA_ENV')) ?? 'sandbox';
 
   // 1. Database check
   const { error: dbErr } = await db.from('agencies').select('id').eq('id', agencyId).limit(1);
@@ -657,7 +660,7 @@ export async function runHealthChecks(agencyId: string, actorId: string) {
     },
     {
       provider: 'mpesa',
-      environment: (process.env.MPESA_ENV ?? 'sandbox') === 'production' ? 'production' : 'sandbox',
+      environment: mpesaEnv === 'production' ? 'production' : 'sandbox',
       status: mpesaOk ? 'healthy' : 'degraded',
       error_code_redacted: mpesaOk ? null : 'DARAJA_CONFIG_INCOMPLETE',
     },

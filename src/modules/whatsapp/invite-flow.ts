@@ -1,6 +1,7 @@
 import { createServiceClient } from '@/lib/db.server';
 import { normalizePhone } from './normalize';
 import { signToken } from '@/lib/token';
+import { getSecret, getSecretValue } from '@/modules/secrets/desk';
 import { issueQr } from '@/modules/attendance/qr';
 import { sendButtons, sendTemplate, sendText } from './client';
 import { inviteComponents, templateNames } from './messages';
@@ -114,7 +115,8 @@ export async function handleInviteResponse(phone: string, text: string) {
       await supabase.from('shift_assignments').update({ status: 'confirmed', confirmed_at: new Date().toISOString() }).eq('id', context.assignment_id);
       await setState(conversation.id, 'confirmed', context);
       let qrLine = '';
-      try { qrLine = `\n\nYour check-in QR (show it to your supervisor): ${process.env.NEXT_PUBLIC_APP_URL}/q/${await issueQr(context.assignment_id)}`; } catch { /* re-issuable by support */ }
+      const appUrl = (await getSecretValue('NEXT_PUBLIC_APP_URL')) ?? 'http://127.0.0.1:3000';
+      try { qrLine = `\n\nYour check-in QR (show it to your supervisor): ${appUrl}/q/${await issueQr(context.assignment_id)}`; } catch { /* re-issuable by support */ }
       return sendText(phone, `You are confirmed for ${context.shift_title ?? 'your shift'}.\n\nReport time: ${context.report_time ?? 'See brief'}\nVenue: ${context.venue ?? 'See brief'}\n\nBring your ID and arrive 15 minutes early.${qrLine}`);
     }
     return sendText(phone, 'Reply CONFIRM after reading the dress-code rules.');
@@ -160,7 +162,9 @@ async function acceptInvite(phone: string, talentId: string, shiftId: string, co
   await supabase.from('shift_invites').update({ response: 'accepted', responded_at: new Date().toISOString() })
     .eq('shift_id', shiftId).eq('talent_id', talentId);
 
-  const contractUrl = `${process.env.NEXT_PUBLIC_APP_URL}/contracts/${assignment.id}?t=${signToken(assignment.id)}`;
+  await getSecret('APP_SIGNING_SECRET');
+  const appUrl = (await getSecretValue('NEXT_PUBLIC_APP_URL')) ?? 'http://127.0.0.1:3000';
+  const contractUrl = `${appUrl}/contracts/${assignment.id}?t=${signToken(assignment.id)}`;
   await setState(conversationId, 'awaiting_contract', {
     shift_id: shiftId,
     assignment_id: assignment.id,

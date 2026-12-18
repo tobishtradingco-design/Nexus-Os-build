@@ -49,6 +49,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     {
       label: 'Administration',
       items: [
+        ['/secrets-desk', 'Secrets Desk', can(user.role, 'secrets.read_metadata')],
         ['/admin', 'Super Admin Console', can(user.role, 'admin.console')],
         ['/settings', 'Settings & Secrets', can(user.role, 'users.manage')],
       ],

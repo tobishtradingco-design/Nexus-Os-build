@@ -27,3 +27,24 @@
 ## 6. Configuration Rollback & Staging Recovery Drills
 - Configuration updates under `/admin` → **Config & Flags** validate typed ranges, preview affected modules, enforce optimistic concurrency (`expectedVersion`), and store redacted diffs in `admin_config_history` so any change can be rolled back to its previous revision.
 - Record non-destructive staging restore verification drills in **Health & Audit** using typed confirmation `RESTORE DRILL STAGING`.
+
+## 7. Developer Secrets Desk & Runtime Resolution (`/secrets-desk`)
+- **Storage & Encryption**: `secrets_desk` (migration `0016_secrets_desk.sql`) stores `key` (`UPPERCASE_SNAKE_CASE`), `environment` (`dev | demo | staging | prod`), `is_mock` (`boolean`), optional `description`, and AES-256-GCM envelope-encrypted values behind the swappable `SecretsDeskStorage` provider interface in `src/modules/secrets/desk.ts`.
+- **Resolution Precedence (`getSecret` / `getSecretSync`)**:
+  1. Active `secrets_desk` entry matching the current runtime environment (`dev`, `demo`, `staging`, or `prod`).
+  2. Fallback to `demo` / `isMock: true` secret **only** when running in demo/mock mode and **never** when target environment is `prod`.
+  3. Fallback to `process.env[key]` if configured.
+- **Security Caveats**:
+  - **Root Key (`NEXPULSE_ROOT_KEY`)**: Never store `NEXPULSE_ROOT_KEY` inside the application database or repository; in production (`NODE_ENV=production` without demo mode), missing `NEXPULSE_ROOT_KEY` fails closed rather than falling back to an ephemeral process key.
+  - **Never Enable Mock Secrets in Production**: Seeded mock credentials (`isMock: true`) are non-functional placeholders restricted to `demo` and local `dev`/`staging` tests. `prod` resolution ignores `isMock: true` entries by default and blocks mock resolution unless `ALLOW_PROD_MOCK_SECRETS=true` is explicitly configured for controlled rehearsal.
+  - **Zero-Logging Guarantee**: List routes return masked values (`••••••••`) and SHA-256 fingerprints only; explicit `POST /api/admin/secrets-desk/[id]/reveal` calls are rate-limited, RBAC-gated, `Cache-Control: no-store`, and recorded in `admin_action_events` without plaintext values.
+
+## 8. AI Provider & Handshake Router (`src/modules/ai/router.ts`)
+- **Providers**: `openrouter` (`openrouter/free`, `:free` models), `gemini`, `openai_compatible` (`AI_BASE_URL` SSRF-validated external HTTPS + `AI_API_KEY`), `ollama_local` (loopback `127.0.0.1:11434` only), and non-production `mock`.
+- **Resilience**: Enforces bounded `AbortSignal` timeouts (`500ms`–`30_000ms`), caller abort propagation, bounded exponential backoff (`0`–`3` retries) for HTTP `429` (respecting numeric `Retry-After` up to 3s), `5xx`, and timeouts, while fast-failing HTTP `400`/`401`/`403` errors without retries.
+- **UI & API**: Tested interactively from `/secrets-desk` (`GET/POST /api/admin/ai/handshake`) with all provider credentials resolved dynamically through `getSecret()`.
+
+## 9. Readiness Probe & Production Boot Verification
+- `GET /api/health` is a public no-store readiness endpoint verifying Postgres/database connectivity and `getProductionBootCheck()` (returning `200 ready` or `503 degraded` without leaking secrets or PII).
+- Set `DISABLE_DEMO_MODE=true` and remove demo accounts in production; `/api/demo-auth` rejects requests with `403` whenever `NEXPULSE_ENV=prod` or `DISABLE_DEMO_MODE=true`.
+

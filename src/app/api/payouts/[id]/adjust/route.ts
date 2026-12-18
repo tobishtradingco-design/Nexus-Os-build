@@ -12,6 +12,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const g = await guard('payroll.disburse');
   if (g.error) return g.error;
   const { id } = await params;
+  if (!/^[0-9a-zA-Z_-]{1,64}$/.test(id)) {
+    return NextResponse.json({ error: 'Invalid payout line identifier' }, { status: 400 });
+  }
   const p = schema.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Invalid input' }, { status: 400 });
 

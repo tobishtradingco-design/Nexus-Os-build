@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import BrandMark from '@/components/BrandMark';
 import { createServiceClient } from '@/lib/db.server';
 import { verifyToken } from '@/lib/token';
+import { getSecret } from '@/modules/secrets/desk';
 import { GIG_TEXT, NDA_TEXT } from '@/modules/contracts/text';
 import SignForm from './sign-form';
 
@@ -10,6 +11,7 @@ export default async function ContractPage({
 }: { params: Promise<{ assignmentId: string }>; searchParams: Promise<{ t?: string }> }) {
   const { assignmentId } = await params;
   const { t } = await searchParams;
+  await getSecret('APP_SIGNING_SECRET');
   if (!verifyToken(assignmentId, t)) notFound();
 
   const db = createServiceClient();

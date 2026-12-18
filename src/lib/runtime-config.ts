@@ -1,5 +1,6 @@
 import 'server-only';
 import crypto from 'crypto';
+import { getSecretStatusSync, getSecretSync } from '@/modules/secrets/desk';
 
 export type IntegrationCategory = 'database' | 'whatsapp' | 'mpesa' | 'security';
 
@@ -222,20 +223,25 @@ export interface IntegrationFieldStatus {
   hint: string;
   generatable: boolean;
   configured: boolean;
-  source: 'env' | 'runtime' | 'unset';
+  source: 'env' | 'runtime' | 'secrets-desk' | 'mock-demo' | 'unset';
   preview: string | null;
 }
 
 export function getIntegrationStatuses(): IntegrationFieldStatus[] {
   const overrides = getRuntimeOverrides();
   return INTEGRATION_CATALOG.map(field => {
-    const raw = process.env[field.key] ?? '';
+    const deskStatus = getSecretStatusSync(field.key);
+    const deskVal = getSecretSync(field.key) ?? '';
+    const envRaw = process.env[field.key] ?? '';
+    const raw = deskVal || envRaw;
     const configured = raw.trim().length > 0;
-    const source: 'env' | 'runtime' | 'unset' = !configured
+    const source: 'env' | 'runtime' | 'secrets-desk' | 'mock-demo' | 'unset' = !configured
       ? 'unset'
-      : overrides.has(field.key)
-        ? 'runtime'
-        : 'env';
+      : deskStatus.found && (deskStatus.source === 'secrets-desk' || deskStatus.source === 'mock-demo')
+        ? deskStatus.source
+        : overrides.has(field.key)
+          ? 'runtime'
+          : 'env';
     const preview = !configured
       ? null
       : field.secret

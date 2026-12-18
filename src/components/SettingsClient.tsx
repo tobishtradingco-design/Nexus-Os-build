@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import type { IntegrationCategory, IntegrationFieldStatus } from '@/lib/runtime-config';
 
 interface StaffRow {
@@ -9,6 +10,7 @@ interface StaffRow {
   phone?: string | null;
   role: string;
   active: boolean;
+  isDemoSeed?: boolean;
 }
 
 const CATEGORIES: Array<{ id: IntegrationCategory; title: string; desc: string }> = [
@@ -22,12 +24,16 @@ export default function SettingsClient({
   initialFields,
   initialUsers,
   initialDemoMode,
+  initialMockSecretsCount = 0,
   currentUserId,
+  currentUserRole = 'owner',
 }: {
   initialFields: IntegrationFieldStatus[];
   initialUsers: StaffRow[];
   initialDemoMode: boolean;
+  initialMockSecretsCount?: number;
   currentUserId: string;
+  currentUserRole?: string;
 }) {
   const [tab, setTab] = useState<'secrets' | 'team'>('secrets');
   const [fields, setFields] = useState<IntegrationFieldStatus[]>(initialFields);
@@ -41,9 +47,11 @@ export default function SettingsClient({
 
   // Team state
   const [users, setUsers] = useState<StaffRow[]>(initialUsers);
+  const [mockSecretsCount, setMockSecretsCount] = useState(initialMockSecretsCount);
   const [newUser, setNewUser] = useState({ fullName: '', email: '', phone: '', role: 'manager', password: '' });
   const [userBusy, setUserBusy] = useState(false);
   const [userMsg, setUserMsg] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -123,6 +131,17 @@ export default function SettingsClient({
     setTestResults(prev => ({ ...prev, [cat]: { ok: Boolean(d.ok), message: d.message ?? 'Done' } }));
   }
 
+  async function reloadTeam() {
+    const listRes = await fetch('/api/admin/users');
+    if (listRes.ok) {
+      const ld = await listRes.json();
+      setUsers(ld.users ?? []);
+      if (ld.summary && typeof ld.summary.mockCredentialsCount === 'number') {
+        setMockSecretsCount(ld.summary.mockCredentialsCount);
+      }
+    }
+  }
+
   async function createStaff(e: React.FormEvent) {
     e.preventDefault();
     setUserBusy(true);
@@ -139,12 +158,8 @@ export default function SettingsClient({
       return;
     }
     setNewUser({ fullName: '', email: '', phone: '', role: 'manager', password: '' });
-    setUserMsg('Staff account created.');
-    const listRes = await fetch('/api/admin/users');
-    if (listRes.ok) {
-      const ld = await listRes.json();
-      setUsers(ld.users ?? []);
-    }
+    setUserMsg('Staff login created.');
+    await reloadTeam();
   }
 
   async function updateStaff(id: string, patch: { role?: string; active?: boolean }) {
@@ -153,9 +168,47 @@ export default function SettingsClient({
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ id, ...patch }),
     });
+    const d = await res.json().catch(() => ({}));
     if (res.ok) {
       setUsers(prev => prev.map(u => (u.id === id ? { ...u, ...patch } : u)));
+    } else {
+      setUserMsg(d.error ?? 'Update failed.');
     }
+  }
+
+  async function deleteStaff(id: string) {
+    setUserBusy(true);
+    setUserMsg('');
+    const res = await fetch(`/api/admin/users?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const d = await res.json().catch(() => ({}));
+    setUserBusy(false);
+    setConfirmDeleteId(null);
+    if (!res.ok) {
+      setUserMsg(d.error ?? 'Delete failed.');
+      return;
+    }
+    setUserMsg('Login removed.');
+    await reloadTeam();
+  }
+
+  async function purgeDemoStaffAndSecrets() {
+    setUserBusy(true);
+    setUserMsg('');
+    const res = await fetch('/api/admin/users', {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'purge_demo_logins_and_credentials', includeMockCredentials: true }),
+    });
+    const d = await res.json().catch(() => ({}));
+    setUserBusy(false);
+    if (!res.ok) {
+      setUserMsg(d.error ?? 'Cleanup failed.');
+      return;
+    }
+    setUserMsg(
+      `Removed ${d.deletedDemoCount ?? 0} demo login(s) and ${d.clearedMockSecretsCount ?? 0} mock credential(s).`,
+    );
+    await reloadTeam();
   }
 
   const configuredCount = fields.filter(f => f.configured).length;
@@ -190,6 +243,12 @@ export default function SettingsClient({
             Team & Access ({users.length})
           </button>
         </div>
+        <Link
+          href="/secrets-desk"
+          className="whitespace-nowrap rounded-lg border border-[#C59B38] bg-[#FAF6EA] px-3 py-2 text-xs font-semibold text-[#111318] hover:bg-[#F3EBD1]"
+        >
+          Open Secrets Desk
+        </Link>
       </div>
 
       {tab === 'secrets' && (
@@ -339,6 +398,23 @@ export default function SettingsClient({
 
       {tab === 'team' && (
         <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5DFD1] bg-white p-4">
+            <div className="text-xs text-slate-600">
+              Demo seed logins: <strong className="tabular-nums text-[#111318]">{users.filter(u => u.isDemoSeed).length}</strong> · Mock Secrets Desk credentials:{' '}
+              <strong className="tabular-nums text-[#111318]">{mockSecretsCount}</strong>
+            </div>
+            {(users.some(u => u.isDemoSeed) || mockSecretsCount > 0) && (
+              <button
+                type="button"
+                disabled={userBusy}
+                onClick={purgeDemoStaffAndSecrets}
+                className="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50"
+              >
+                Delete Demo Logins &amp; Mock Credentials
+              </button>
+            )}
+          </div>
+
           <div className="overflow-hidden rounded-xl border border-[#E5DFD1] bg-white">
             <table className="w-full text-sm">
               <thead className="bg-[#FAF8F3] text-left text-xs uppercase tracking-wide text-slate-600">
@@ -346,6 +422,7 @@ export default function SettingsClient({
                   <th className="p-3">Staff member</th>
                   <th>Email</th>
                   <th>Role</th>
+                  <th>Origin</th>
                   <th>Status</th>
                   <th className="pr-3 text-right">Access</th>
                 </tr>
@@ -364,24 +441,60 @@ export default function SettingsClient({
                           onChange={e => updateStaff(u.id, { role: e.target.value })}
                           className="rounded border border-[#D8D1C0] bg-white px-2 py-1 text-xs"
                         >
+                          <option value="super_admin">super_admin</option>
+                          <option value="security_admin">security_admin</option>
+                          <option value="finance_admin">finance_admin</option>
                           <option value="admin">admin</option>
                           <option value="manager">manager</option>
+                          <option value="auditor">auditor</option>
                           <option value="supervisor">supervisor</option>
                         </select>
                       )}
                     </td>
+                    <td className="text-xs text-slate-600">{u.isDemoSeed ? 'Demo seed' : 'Custom login'}</td>
                     <td className={u.active !== false ? 'text-green-700' : 'text-slate-400'}>
                       {u.active !== false ? 'Active' : 'Disabled'}
                     </td>
                     <td className="pr-3 text-right">
-                      {u.id !== currentUserId && (
-                        <button
-                          type="button"
-                          onClick={() => updateStaff(u.id, { active: u.active === false })}
-                          className="whitespace-nowrap rounded border border-[#D8D1C0] px-2.5 py-1 text-xs hover:border-[#C59B38]"
-                        >
-                          {u.active !== false ? 'Disable' : 'Reactivate'}
-                        </button>
+                      {u.id === currentUserId ? (
+                        <span className="text-xs text-slate-500">Current</span>
+                      ) : (
+                        <span className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => updateStaff(u.id, { active: u.active === false })}
+                            className="whitespace-nowrap rounded border border-[#D8D1C0] px-2.5 py-1 text-xs hover:border-[#C59B38]"
+                          >
+                            {u.active !== false ? 'Disable' : 'Reactivate'}
+                          </button>
+                          {confirmDeleteId === u.id ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={userBusy}
+                                onClick={() => deleteStaff(u.id)}
+                                className="rounded bg-red-700 px-2.5 py-1 text-xs font-semibold text-white"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="rounded border border-[#D8D1C0] px-2 py-1 text-xs"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(u.id)}
+                              className="rounded border border-red-200 px-2.5 py-1 text-xs text-red-700 hover:bg-red-50"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </span>
                       )}
                     </td>
                   </tr>
@@ -419,8 +532,13 @@ export default function SettingsClient({
                 onChange={e => setNewUser(p => ({ ...p, role: e.target.value }))}
                 className="rounded-lg border border-[#D8D1C0] bg-white p-2 text-sm"
               >
+                {currentUserRole === 'owner' && <option value="owner">Owner (Root Admin)</option>}
+                <option value="super_admin">Super Admin</option>
+                <option value="security_admin">Security Admin</option>
+                <option value="finance_admin">Finance Admin</option>
                 <option value="admin">Admin (Payroll & Finance)</option>
                 <option value="manager">Manager (Campaigns & Talent)</option>
+                <option value="auditor">Auditor (Read-Only)</option>
                 <option value="supervisor">Supervisor (Field & Gate)</option>
               </select>
               <input

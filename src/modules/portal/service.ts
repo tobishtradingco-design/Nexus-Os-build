@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { createServiceClient } from '@/lib/db.server';
+import { getSecretValue } from '@/modules/secrets/desk';
 import { campaignLive } from '@/modules/dashboard/queries';
 import { hourly, maskPhone, pct, perUnit } from '@/modules/analytics/aggregate';
 import { findStops } from '@/modules/route/stops';
@@ -15,7 +16,8 @@ export async function createPortalLink(i: { campaignId: string; agencyId: string
   const expiresAt = new Date(Date.now() + i.days * 86_400_000).toISOString();
   const { error } = await db.from('client_portal_tokens').insert({ campaign_id: c.id, client_id: c.client_id, token_hash: hashToken(token), expires_at: expiresAt, created_by: i.userId, label: i.label ?? null });
   if (error) throw error;
-  return { url: `${process.env.NEXT_PUBLIC_APP_URL}/portal/${token}`, expiresAt };
+  const appUrl = (await getSecretValue('NEXT_PUBLIC_APP_URL')) ?? 'http://127.0.0.1:3000';
+  return { url: `${appUrl}/portal/${token}`, expiresAt };
 }
 
 export async function resolvePortal(token: string) {

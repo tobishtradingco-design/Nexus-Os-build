@@ -1,3 +1,5 @@
+import { getSecretValue } from '@/modules/secrets/desk';
+
 const GRAPH_URL = 'https://graph.facebook.com/v21.0';
 
 export async function sendText(to: string, body: string) {
@@ -35,8 +37,10 @@ export async function sendTemplate(to: string, name: string, components: unknown
 }
 
 async function send(payload: unknown) {
-  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const token = process.env.WHATSAPP_TOKEN;
+  const [phoneId, token] = await Promise.all([
+    getSecretValue('WHATSAPP_PHONE_NUMBER_ID'),
+    getSecretValue('WHATSAPP_TOKEN'),
+  ]);
   if (!phoneId || !token) throw new Error('WhatsApp credentials are not configured');
   const res = await fetch(`${GRAPH_URL}/${phoneId}/messages`, {
     method: 'POST',
@@ -49,7 +53,7 @@ async function send(payload: unknown) {
 }
 
 export async function downloadMedia(mediaId: string, maxBytes = 5_000_000): Promise<Buffer> {
-  const token = process.env.WHATSAPP_TOKEN;
+  const token = await getSecretValue('WHATSAPP_TOKEN');
   if (!token) throw new Error('WhatsApp credentials are not configured');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(mediaId)) throw new Error('Invalid media id');
   const auth = { Authorization: `Bearer ${token}` };

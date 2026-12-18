@@ -1,8 +1,8 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { DEMO_COOKIE_NAME, isDemoMode, resolveDemoUser } from '@/lib/mock-supabase';
+import { DEMO_COOKIE_NAME, isDemoMode } from '@/lib/demo-config';
 
-const publicPrefixes = ['/assets', '/login', '/auth', '/api/demo-auth', '/api/whatsapp/webhook', '/api/mpesa/result', '/api/mpesa/timeout', '/contracts', '/api/contracts/sign', '/lookbook', '/portal', '/api/cron', '/q', '/l', '/api/leads', '/api/portal', '/api/lookbook', '/t'];
+const publicPrefixes = ['/assets', '/login', '/auth', '/api/health', '/api/demo-auth', '/api/whatsapp/webhook', '/api/mpesa/result', '/api/mpesa/timeout', '/contracts', '/api/contracts/sign', '/lookbook', '/portal', '/api/cron', '/q', '/l', '/api/leads', '/api/portal', '/api/lookbook', '/t'];
 const machineCallers = ['/api/whatsapp/webhook', '/api/mpesa/', '/api/cron'];
 const isPublic = (path: string) => publicPrefixes.some(p => path === p || path.startsWith(`${p}/`));
 
@@ -21,8 +21,8 @@ export async function middleware(req: NextRequest) {
   if (isPublic(path)) return NextResponse.next({ request: req });
 
   if (isDemoMode()) {
-    const demoUser = resolveDemoUser(req.cookies.get(DEMO_COOKIE_NAME)?.value);
-    if (!demoUser) {
+    const demoCookie = req.cookies.get(DEMO_COOKIE_NAME)?.value?.trim();
+    if (!demoCookie) {
       if (path.startsWith('/api/')) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
       const url = req.nextUrl.clone(); url.pathname = '/login'; url.searchParams.set('next', path);
       return NextResponse.redirect(url);

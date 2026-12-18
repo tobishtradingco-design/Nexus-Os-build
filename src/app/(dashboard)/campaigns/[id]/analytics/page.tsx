@@ -7,6 +7,7 @@ import { fmtDate } from '@/lib/time';
 import { createServiceClient } from '@/lib/db.server';
 import { qrDataUrl } from '@/modules/qr/svg';
 import { analyticsView, portalLinks } from '@/modules/portal/service';
+import { getSecretValue } from '@/modules/secrets/desk';
 import ActionButton from '@/components/ActionButton';
 import BarChart from '@/components/BarChart';
 import PortalLinkForm from '@/components/PortalLinkForm';
@@ -19,7 +20,8 @@ export default async function Analytics({ params }: { params: Promise<{ id: stri
   if (!a) notFound();
   const links = await portalLinks(id, user.agencyId);
   const { data: codes } = await createServiceClient().from('qr_codes').select('code, talent(full_name)').eq('campaign_id', id).eq('purpose', 'lead');
-  const qrs = await Promise.all(((codes ?? []) as any[]).map(async c => ({ name: c.talent?.full_name as string, src: await qrDataUrl(`${process.env.NEXT_PUBLIC_APP_URL}/l/${c.code}`) })));
+  const appUrl = (await getSecretValue('NEXT_PUBLIC_APP_URL')) ?? 'http://127.0.0.1:3000';
+  const qrs = await Promise.all(((codes ?? []) as any[]).map(async c => ({ name: c.talent?.full_name as string, src: await qrDataUrl(`${appUrl}/l/${c.code}`) })));
   const k = a.view.kpis;
   const card = (l: string, v: string, s?: string) => <div className="rounded-xl border bg-white p-4"><div className="text-xs text-slate-500">{l}</div><div className="mt-1 text-2xl font-semibold">{v}</div>{s && <div className="text-xs text-slate-500">{s}</div>}</div>;
   return (

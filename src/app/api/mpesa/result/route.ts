@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/db.server';
 import { safeEqual } from '@/lib/token';
+import { getSecretValue } from '@/modules/secrets/desk';
 import { sendTemplate } from '@/modules/whatsapp/client';
 import { templateNames } from '@/modules/whatsapp/messages';
 
 const ack = () => NextResponse.json({ ResultCode: 0, ResultDesc: 'Accepted' });
 
 export async function POST(req: NextRequest) {
-  const secret = process.env.MPESA_CALLBACK_SECRET;
+  const secret = await getSecretValue('MPESA_CALLBACK_SECRET');
   if (!secret || !safeEqual(req.nextUrl.searchParams.get('s') ?? '', secret)) return new NextResponse('Unauthorized', { status: 401 });
   const body = await req.json().catch(() => null);
   const r = body?.Result;

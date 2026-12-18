@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { createServiceClient } from '@/lib/db.server';
+import { getSecretValue } from '@/modules/secrets/desk';
 
 export const hashLookbook = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
 
@@ -14,7 +15,8 @@ export async function createLookbook(i: { campaignId: string; agencyId: string; 
   const { data: lb, error } = await db.from('lookbooks').insert({ campaign_id: i.campaignId, title: i.title, token_hash: hashLookbook(token), expires_at: new Date(Date.now() + i.days * 86_400_000).toISOString(), created_by: i.userId }).select('id').single();
   if (error || !lb) throw error ?? new Error('Lookbook failed');
   await db.from('lookbook_talent').insert(ids.map((talent_id, position) => ({ lookbook_id: lb.id, talent_id, position })));
-  return { url: `${process.env.NEXT_PUBLIC_APP_URL}/lookbook/${token}` };
+  const appUrl = (await getSecretValue('NEXT_PUBLIC_APP_URL')) ?? 'http://127.0.0.1:3000';
+  return { url: `${appUrl}/lookbook/${token}` };
 }
 
 export async function resolveLookbook(token: string) {

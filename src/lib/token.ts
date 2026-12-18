@@ -1,6 +1,7 @@
 import crypto from 'crypto';
+import { getSecretSync } from '@/modules/secrets/desk';
 
-const secret = () => process.env.APP_SIGNING_SECRET ?? '';
+const secret = () => getSecretSync('APP_SIGNING_SECRET') ?? '';
 
 export function signToken(id: string): string {
   return crypto.createHmac('sha256', secret()).update(id).digest('hex').slice(0, 32);

@@ -10,6 +10,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const g = await guard('campaign.manage');
   if (g.error) return g.error;
   const { id } = await params;
+  if (!/^[0-9a-zA-Z_-]{1,64}$/.test(id)) {
+    return NextResponse.json({ error: 'Invalid talent identifier' }, { status: 400 });
+  }
   const form = await req.formData().catch(() => null);
   const file = form?.get('photo');
   if (!(file instanceof File) || file.size === 0 || file.size > MAX) return NextResponse.json({ error: 'Choose a photo under 3 MB' }, { status: 400 });

@@ -7,13 +7,20 @@ vi.mock('@/lib/db.server', () => ({ createServiceClient: () => m.db.client }));
 vi.mock('@/modules/whatsapp/client', () => ({ sendTemplate: m.sendTemplate }));
 
 import { POST } from '@/app/api/mpesa/result/route';
+import { warmSecretsCache } from '@/modules/secrets/desk';
 
 const result = (code: number) => ({ Result: { ResultCode: code, ResultDesc: code ? 'Insufficient funds' : 'OK', OriginatorConversationID: 'payout-l1-1', TransactionID: 'SJ12ABC' } });
 const post = (body: unknown, s = 'cb-secret') => POST(new NextRequest(`http://localhost/api/mpesa/result?s=${s}`, { method: 'POST', body: JSON.stringify(body) }));
 const tx = { data: { payout_line_id: 'l1', amount: 1235, phone_number: '254700000001' } };
 const lineRow = { data: { payroll_run_id: 'r1', talent: { full_name: 'Amina' } } };
 let prev: string | undefined;
-beforeEach(() => { prev = process.env.MPESA_CALLBACK_SECRET; process.env.MPESA_CALLBACK_SECRET = 'cb-secret'; m.sendTemplate.mockResolvedValue({}); });
+beforeEach(async () => {
+  prev = process.env.MPESA_CALLBACK_SECRET;
+  process.env.MPESA_CALLBACK_SECRET = 'cb-secret';
+  m.sendTemplate.mockResolvedValue({});
+  m.db = createMockDb();
+  await warmSecretsCache();
+});
 afterEach(() => { if (prev === undefined) delete process.env.MPESA_CALLBACK_SECRET; else process.env.MPESA_CALLBACK_SECRET = prev; });
 
 describe('POST /api/mpesa/result', () => {

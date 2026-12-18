@@ -16,6 +16,8 @@ const baseline = [
   { key: 'Referrer-Policy', value: 'no-referrer' },
   { key: 'Permissions-Policy', value: 'camera=(self), geolocation=(self), microphone=()' },
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
+  { key: 'X-DNS-Prefetch-Control', value: 'off' },
+  { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
 ];
 const nextConfig = {
   output: 'standalone',
@@ -23,6 +25,7 @@ const nextConfig = {
   async headers() {
     return [
       { source: '/:path*', headers: baseline },
+      { source: '/api/admin/:path*', headers: [{ key: 'Cache-Control', value: 'no-store, max-age=0' }] },
       { source: '/:area(portal|contracts|q|l)/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }, { key: 'Cache-Control', value: 'no-store' }] },
     ];
   },

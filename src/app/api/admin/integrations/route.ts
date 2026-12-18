@@ -9,6 +9,7 @@ import {
   setRuntimeIntegrationValues,
 } from '@/lib/runtime-config';
 import { isDemoMode } from '@/lib/mock-supabase';
+import { warmSecretsCache } from '@/modules/secrets/desk';
 
 const updateSchema = z.object({
   values: z.record(z.string().max(4096)).optional(),
@@ -19,6 +20,7 @@ export async function GET() {
   const g = await guard('users.manage');
   if (g.error) return g.error;
 
+  await warmSecretsCache(g.user.agencyId);
   const fields = getIntegrationStatuses();
   return NextResponse.json({
     demoMode: isDemoMode(),

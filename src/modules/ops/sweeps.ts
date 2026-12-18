@@ -1,5 +1,6 @@
 import { createServiceClient } from '@/lib/db.server';
 import { signToken } from '@/lib/token';
+import { getSecret, getSecretValue } from '@/modules/secrets/desk';
 import { sendTemplate } from '@/modules/whatsapp/client';
 import { templateNames } from '@/modules/whatsapp/messages';
 import { normalizePhone } from '@/modules/whatsapp/normalize';
@@ -20,7 +21,9 @@ export async function promoteStandby(shiftId: string, slots: number): Promise<nu
     if (up.error) break;
     if (!up.data?.length) continue;
     const phone = normalizePhone(w.talent.phone);
-    const url = `${process.env.NEXT_PUBLIC_APP_URL}/contracts/${w.id}?t=${signToken(w.id)}`;
+    await getSecret('APP_SIGNING_SECRET');
+    const appUrl = (await getSecretValue('NEXT_PUBLIC_APP_URL')) ?? 'http://127.0.0.1:3000';
+    const url = `${appUrl}/contracts/${w.id}?t=${signToken(w.id)}`;
     await db.from('whatsapp_conversations').upsert({ phone, talent_id: w.talent_id, state: 'awaiting_contract', context: { shift_id: shiftId, assignment_id: w.id, contract_url: url, shift_title: w.shifts?.title }, updated_at: new Date().toISOString() }, { onConflict: 'phone' });
     await sendTemplate(phone, templateNames.standbyPromoted, [{ type: 'body', parameters: [{ type: 'text', text: w.talent.full_name }, { type: 'text', text: w.shifts?.title ?? 'your shift' }, { type: 'text', text: url }] }]).catch(() => undefined);
     promoted++;

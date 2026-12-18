@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createServiceClient } from '@/lib/db.server';
 import { verifyToken } from '@/lib/token';
 import { allow, clientIp } from '@/lib/ratelimit';
+import { getSecret } from '@/modules/secrets/desk';
 import { contractHash } from '@/modules/contracts/text';
 
 const schema = z.object({
@@ -14,6 +15,7 @@ export async function POST(req: NextRequest) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Invalid input' }, { status: 400 });
   const { assignmentId, token, signerName, signature } = parsed.data;
+  await getSecret('APP_SIGNING_SECRET');
   if (!verifyToken(assignmentId, token)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   if (!(await allow(`sign:${clientIp(req)}`, 20, 3600))) return NextResponse.json({ error: 'Too many attempts' }, { status: 429 });

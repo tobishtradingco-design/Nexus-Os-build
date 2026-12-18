@@ -5,12 +5,33 @@ import Link from 'next/link';
 import { createClient } from '@/lib/db';
 import BrandMark from '@/components/BrandMark';
 
-export default function LoginForm({ next, demoMode = false }: { next: string; demoMode?: boolean }) {
+type DemoQuickRole = 'owner' | 'super_admin' | 'security_admin' | 'finance_admin' | 'manager' | 'supervisor';
+
+const ROLE_BUTTONS: Array<{ role: DemoQuickRole; label: string; primary?: boolean }> = [
+  { role: 'owner', label: 'Owner', primary: true },
+  { role: 'manager', label: 'Manager' },
+  { role: 'supervisor', label: 'Supervisor' },
+  { role: 'super_admin', label: 'Super Admin' },
+  { role: 'security_admin', label: 'Security Admin' },
+  { role: 'finance_admin', label: 'Finance Admin' },
+];
+
+export default function LoginForm({
+  next,
+  demoMode = false,
+  activeDemoRoles = ['owner', 'manager', 'supervisor', 'super_admin', 'security_admin', 'finance_admin'],
+}: {
+  next: string;
+  demoMode?: boolean;
+  activeDemoRoles?: DemoQuickRole[];
+}) {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const visibleDemoButtons = ROLE_BUTTONS.filter(b => activeDemoRoles.includes(b.role));
 
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError('');
@@ -20,7 +41,7 @@ export default function LoginForm({ next, demoMode = false }: { next: string; de
     router.replace(next as any); router.refresh();
   }
 
-  async function enterDemo(role: 'owner' | 'super_admin' | 'security_admin' | 'finance_admin' | 'manager' | 'supervisor') {
+  async function enterDemo(role: DemoQuickRole) {
     setBusy(true);
     setError('');
     const res = await fetch('/api/demo-auth', {
@@ -29,7 +50,10 @@ export default function LoginForm({ next, demoMode = false }: { next: string; de
       body: JSON.stringify({ role }),
     });
     setBusy(false);
-    if (!res.ok) return setError('Unable to start demo session.');
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return setError(data.error ?? 'Unable to start demo session.');
+    }
     const defaultTarget =
       role === 'supervisor' ? '/supervisor' : ['super_admin', 'security_admin'].includes(role) ? '/admin' : '/';
     router.replace(next === '/' ? (defaultTarget as any) : (next as any));
@@ -76,62 +100,27 @@ export default function LoginForm({ next, demoMode = false }: { next: string; de
             </button>
           </form>
 
-          {demoMode && (
+          {demoMode && visibleDemoButtons.length > 0 && (
             <div className="mt-6 border-t border-[#E5DFD1] pt-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Instant Workspace Preview
               </p>
               <div className="mt-2.5 grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => enterDemo('owner')}
-                  className="whitespace-nowrap rounded-lg border border-[#C59B38]/60 bg-[#FAF6EA] px-2 py-2 text-xs font-semibold text-[#111318] transition hover:border-[#C59B38] hover:bg-[#F3E9CA] disabled:opacity-50"
-                >
-                  Owner
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => enterDemo('manager')}
-                  className="whitespace-nowrap rounded-lg border border-[#D8D1C0] bg-white px-2 py-2 text-xs font-medium text-[#111318] transition hover:border-[#C59B38] disabled:opacity-50"
-                >
-                  Manager
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => enterDemo('supervisor')}
-                  className="whitespace-nowrap rounded-lg border border-[#D8D1C0] bg-white px-2 py-2 text-xs font-medium text-[#111318] transition hover:border-[#C59B38] disabled:opacity-50"
-                >
-                  Supervisor
-                </button>
-              </div>
-              <div className="mt-2 grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => enterDemo('super_admin')}
-                  className="whitespace-nowrap rounded-lg border border-[#D8D1C0] bg-white px-2 py-1.5 text-[11px] font-medium text-[#111318] transition hover:border-[#C59B38] disabled:opacity-50"
-                >
-                  Super Admin
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => enterDemo('security_admin')}
-                  className="whitespace-nowrap rounded-lg border border-[#D8D1C0] bg-white px-2 py-1.5 text-[11px] font-medium text-[#111318] transition hover:border-[#C59B38] disabled:opacity-50"
-                >
-                  Security Admin
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => enterDemo('finance_admin')}
-                  className="whitespace-nowrap rounded-lg border border-[#D8D1C0] bg-white px-2 py-1.5 text-[11px] font-medium text-[#111318] transition hover:border-[#C59B38] disabled:opacity-50"
-                >
-                  Finance Admin
-                </button>
+                {visibleDemoButtons.map(b => (
+                  <button
+                    key={b.role}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => enterDemo(b.role)}
+                    className={
+                      b.primary
+                        ? 'whitespace-nowrap rounded-lg border border-[#C59B38]/60 bg-[#FAF6EA] px-2 py-2 text-xs font-semibold text-[#111318] transition hover:border-[#C59B38] hover:bg-[#F3E9CA] disabled:opacity-50'
+                        : 'whitespace-nowrap rounded-lg border border-[#D8D1C0] bg-white px-2 py-2 text-xs font-medium text-[#111318] transition hover:border-[#C59B38] disabled:opacity-50'
+                    }
+                  >
+                    {b.label}
+                  </button>
+                ))}
               </div>
               <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
                 <Link href="/portal/nexpulse_demo_portal_2026" className="underline decoration-[#C59B38] underline-offset-4 hover:text-[#111318]">
@@ -141,6 +130,12 @@ export default function LoginForm({ next, demoMode = false }: { next: string; de
                   Talent Lookbook
                 </Link>
               </div>
+            </div>
+          )}
+
+          {demoMode && visibleDemoButtons.length === 0 && (
+            <div className="mt-6 border-t border-[#E5DFD1] pt-4 text-center text-xs text-slate-500">
+              Demo quick-logins have been removed. Sign in above with your configured workspace credentials.
             </div>
           )}
         </div>
