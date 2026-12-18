@@ -20,7 +20,7 @@ export default function LoginForm({ next, demoMode = false }: { next: string; de
     router.replace(next as any); router.refresh();
   }
 
-  async function enterDemo(role: 'owner' | 'manager' | 'supervisor') {
+  async function enterDemo(role: 'owner' | 'super_admin' | 'security_admin' | 'finance_admin' | 'manager' | 'supervisor') {
     setBusy(true);
     setError('');
     const res = await fetch('/api/demo-auth', {
@@ -30,7 +30,9 @@ export default function LoginForm({ next, demoMode = false }: { next: string; de
     });
     setBusy(false);
     if (!res.ok) return setError('Unable to start demo session.');
-    router.replace(role === 'supervisor' && next === '/' ? '/supervisor' : (next as any));
+    const defaultTarget =
+      role === 'supervisor' ? '/supervisor' : ['super_admin', 'security_admin'].includes(role) ? '/admin' : '/';
+    router.replace(next === '/' ? (defaultTarget as any) : (next as any));
     router.refresh();
   }
 
@@ -103,6 +105,32 @@ export default function LoginForm({ next, demoMode = false }: { next: string; de
                   className="whitespace-nowrap rounded-lg border border-[#D8D1C0] bg-white px-2 py-2 text-xs font-medium text-[#111318] transition hover:border-[#C59B38] disabled:opacity-50"
                 >
                   Supervisor
+                </button>
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => enterDemo('super_admin')}
+                  className="whitespace-nowrap rounded-lg border border-[#D8D1C0] bg-white px-2 py-1.5 text-[11px] font-medium text-[#111318] transition hover:border-[#C59B38] disabled:opacity-50"
+                >
+                  Super Admin
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => enterDemo('security_admin')}
+                  className="whitespace-nowrap rounded-lg border border-[#D8D1C0] bg-white px-2 py-1.5 text-[11px] font-medium text-[#111318] transition hover:border-[#C59B38] disabled:opacity-50"
+                >
+                  Security Admin
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => enterDemo('finance_admin')}
+                  className="whitespace-nowrap rounded-lg border border-[#D8D1C0] bg-white px-2 py-1.5 text-[11px] font-medium text-[#111318] transition hover:border-[#C59B38] disabled:opacity-50"
+                >
+                  Finance Admin
                 </button>
               </div>
               <div className="mt-4 flex items-center justify-between text-xs text-slate-500">

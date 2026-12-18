@@ -25,7 +25,7 @@ Agency operations and field control for Nexpulse Dynamics. Ushers and crews use 
 4. Fill `.env.example`. Set `APP_SIGNING_SECRET`, `CRON_SECRET` (16+ characters) and `MPESA_CALLBACK_SECRET`, and put `?s=<secret>` on both M-Pesa callback URLs.
 5. Submit the WhatsApp templates (`shift_invite_v1`, `pulse_check_v1`, `payout_receipt_v1`, and the authentication template `lead_otp_v1`).
 6. Create the first owner by hand (see `docs/AUTH.md`). Disable public sign-ups in Supabase Auth.
-7. For a demo: `DEMO_SEED=1 npm run seed:demo` makes one account per role, password `Nexpulse#2026`. Staging only.
+7. For a demo: `DEMO_SEED=1 DEMO_PASSWORD=<12+ char secret> npm run seed:demo` makes one account per role. Staging only.
 
 ## Stack
 

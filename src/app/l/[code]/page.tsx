@@ -7,7 +7,7 @@ export const metadata = { robots: { index: false, follow: false } };
 
 export default async function LeadPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
-  if (!/^[A-Za-z0-9]{8,64}$/.test(code)) notFound();
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(code)) notFound();
   const ctx = await resolveLeadCode(code);
   if (!ctx) notFound();
   return <LeadForm code={code} campaign={ctx.campaignName} client={ctx.clientName} agency={ctx.agencyName} />;

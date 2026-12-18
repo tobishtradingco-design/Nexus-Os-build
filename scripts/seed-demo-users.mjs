@@ -11,7 +11,11 @@ if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEED !== '1'
 }
 
 const db = createClient(url, key, { auth: { persistSession: false } });
-const password = process.env.DEMO_PASSWORD ?? 'Nexpulse#2026';
+const password = process.env.DEMO_PASSWORD;
+if (!password || password.length < 12) {
+  console.error('Set DEMO_PASSWORD (minimum 12 characters) before running seed:demo.');
+  process.exit(1);
+}
 const AGENCY_SLUG = 'nexpulse';
 
 const PEOPLE = [
@@ -33,12 +37,12 @@ for (const p of PEOPLE) {
     id = list?.users.find(u => u.email === p.email)?.id;
     if (!id) { console.error(`Could not create ${p.email}: ${created.error.message}`); continue; }
   }
-  const { error } = await db.from('users').upsert({ id, agency_id: agency.id, full_name: p.fullName, role: p.role }, { onConflict: 'id' });
+  const { error } = await db.from('users').upsert({ id, agency_id: agency.id, full_name: p.fullName, role: p.role, email: p.email }, { onConflict: 'id' });
   if (error) { console.error(`Profile for ${p.email} failed: ${error.message}`); continue; }
-  made.push({ ...p, password });
+  made.push({ ...p });
 }
 
 console.log('\nDemo accounts (agency: Nexpulse Dynamics)\n');
-console.log(' role        email                              password');
-for (const m of made) console.log(` ${m.role.padEnd(11)} ${m.email.padEnd(34)} ${m.password}`);
-console.log('\nSign in at /login. Delete these before a client demo on a live project.\n');
+console.log(' role        email');
+for (const m of made) console.log(` ${m.role.padEnd(11)} ${m.email}`);
+console.log('\nSign in at /login using the DEMO_PASSWORD you supplied. Delete these before a client demo on a live project.\n');

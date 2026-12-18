@@ -15,6 +15,8 @@ export default async function Home() {
       initialCampaigns={summary.campaigns}
       initialClients={summary.clients}
       kpis={summary.kpis}
+      alerts={summary.alerts}
+      locations={summary.locations}
     />
   );
 }

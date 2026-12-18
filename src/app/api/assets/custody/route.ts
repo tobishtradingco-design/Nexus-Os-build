@@ -34,9 +34,15 @@ export async function POST(req: NextRequest) {
 
   const db = createServiceClient();
   const { data: tok } = await db.from('assignment_qr_tokens')
-    .select('assignment_id, expires_at, shift_assignments!inner(status, shifts!inner(campaigns!inner(agency_id)))')
+    .select('assignment_id, expires_at, shift_assignments!inner(status, shifts!inner(campaign_id, campaigns!inner(agency_id)))')
     .eq('code', p.data.talentCode).eq('shift_assignments.shifts.campaigns.agency_id', g.user.agencyId).maybeSingle();
   if (!tok || new Date((tok as any).expires_at) < new Date()) return NextResponse.json({ error: 'Unknown or expired staff code' }, { status: 404 });
+  if (g.user.role === 'supervisor') {
+    const campId = (tok as any).shift_assignments?.shifts?.campaign_id as string | undefined;
+    if (!campId) return NextResponse.json({ error: 'Unknown or expired staff code' }, { status: 404 });
+    const { data: sup } = await db.from('campaign_supervisors').select('id').eq('campaign_id', campId).eq('user_id', g.user.id).maybeSingle();
+    if (!sup) return NextResponse.json({ error: 'Unknown or expired staff code' }, { status: 404 });
+  }
   const assignmentId = (tok as any).assignment_id as string;
   if (p.data.direction === 'issue' && !['accepted', 'confirmed', 'checked_in'].includes((tok as any).shift_assignments.status)) return NextResponse.json({ error: 'This person is not active on a shift' }, { status: 409 });
 

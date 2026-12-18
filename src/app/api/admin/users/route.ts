@@ -2,16 +2,29 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guard } from '@/lib/auth';
 import { createServiceClient } from '@/lib/db.server';
-import { atLeast } from '@/lib/rbac';
+import { ALL_ROLES, atLeast } from '@/lib/rbac';
+
+const ROLE_OPTIONS = [
+  'super_admin',
+  'security_admin',
+  'finance_admin',
+  'admin',
+  'manager',
+  'auditor',
+  'supervisor',
+] as const;
 
 const createSchema = z.object({
-  email: z.string().email(), fullName: z.string().min(2), phone: z.string().optional(),
-  role: z.enum(['admin', 'manager', 'supervisor']), password: z.string().min(12),
+  email: z.string().email(),
+  fullName: z.string().min(2),
+  phone: z.string().optional(),
+  role: z.enum(ROLE_OPTIONS),
+  password: z.string().min(12),
 });
 
 const patchSchema = z.object({
   id: z.string().uuid(),
-  role: z.enum(['admin', 'manager', 'supervisor']).optional(),
+  role: z.enum(ROLE_OPTIONS).optional(),
   active: z.boolean().optional(),
 });
 
@@ -23,7 +36,7 @@ export async function GET() {
     .select('id, full_name, email, phone, role, active, created_at')
     .eq('agency_id', g.user.agencyId)
     .order('created_at', { ascending: true });
-  return NextResponse.json({ users: data ?? [] });
+  return NextResponse.json({ users: data ?? [], roles: ALL_ROLES });
 }
 
 export async function POST(req: NextRequest) {

@@ -39,5 +39,24 @@ describe('POST /api/payouts/[id]/adjust', () => {
     expect((await res.json()).net).toBe(4100);
     expect(m.db.find('payout_lines', 'update')?.args[0]).toMatchObject({ transport_allowance: 300, withholding_tax: 200 });
   });
+  it('atomically invalidates parent run approval when pay changes', async () => {
+    m.db = createMockDb({
+      'payout_lines.select': { data: line({ payroll_run_id: 'r1', payroll_runs: { agency_id: 'ag1', status: 'approved' } }) },
+      'payroll_runs.select': { data: { id: 'r1', status: 'approved', approved_by: 'u2' } },
+      'tax_profiles.select': { data: { rate: 5 } },
+    });
+    const res = await call({ type: 'penalty', amount: 250, reason: 'Uniform late return' });
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json.approvalInvalidated).toBe(true);
+    expect(m.db.find('payroll_runs', 'update')?.args[0]).toEqual({
+      status: 'draft',
+      approved_by: null,
+      approved_at: null,
+      approval_snapshot_hash: null,
+    });
+    expect(m.db.all('audit_log', 'insert').map((e: any) => e.args[0].action)).toContain('payroll.approval_invalidated');
+  });
 });
+
 

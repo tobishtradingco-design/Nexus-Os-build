@@ -43,19 +43,37 @@ const STATUS_LABEL: Record<string, string> = {
   completed: 'text-slate-500',
 };
 
+interface ExceptionAlerts {
+  shortStaffedShifts: number;
+  lateOrNoShow: number;
+  pendingExpenses: number;
+  heldPayouts: number;
+}
+
+interface LocationOption {
+  id: string;
+  campaign_id: string;
+  name: string;
+}
+
 export default function CampaignsDashboard({
   initialCampaigns,
   initialClients,
   kpis,
+  alerts,
+  locations = [],
 }: {
   initialCampaigns: CampaignRow[];
   initialClients: ClientItem[];
   kpis: SummaryKpis;
+  alerts?: ExceptionAlerts;
+  locations?: LocationOption[];
 }) {
   const router = useRouter();
   const [campaigns, setCampaigns] = useState<CampaignRow[]>(initialCampaigns);
   const [clients, setClients] = useState<ClientItem[]>(initialClients);
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'draft' | 'completed'>('all');
+  const [locationFilter, setLocationFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [panel, setPanel] = useState<'none' | 'campaign' | 'client'>('none');
   const [busy, setBusy] = useState(false);
@@ -77,6 +95,10 @@ export default function CampaignsDashboard({
 
   const filtered = campaigns.filter(c => {
     if (statusFilter !== 'all' && c.status !== statusFilter) return false;
+    if (locationFilter !== 'all') {
+      const hasLoc = locations.some(l => l.campaign_id === c.id && l.name === locationFilter);
+      if (!hasLoc) return false;
+    }
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       return (
@@ -180,6 +202,28 @@ export default function CampaignsDashboard({
           </button>
         </div>
       </div>
+
+      {/* Operational Exception Strip (Manager Command View) */}
+      {alerts && (
+        <section aria-label="Operational exceptions" className="grid gap-2.5 grid-cols-2 lg:grid-cols-4">
+          <div className={`rounded-xl border px-4 py-3 text-xs ${alerts.lateOrNoShow > 0 ? 'border-red-300 bg-red-50 text-red-900' : 'border-[#E5DFD1] bg-white text-slate-700'}`}>
+            <div className="uppercase tracking-wide opacity-80">Late / No-Show Alerts</div>
+            <div className="mt-1 text-lg font-bold tabular-nums">{alerts.lateOrNoShow}</div>
+          </div>
+          <div className={`rounded-xl border px-4 py-3 text-xs ${alerts.shortStaffedShifts > 0 ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-[#E5DFD1] bg-white text-slate-700'}`}>
+            <div className="uppercase tracking-wide opacity-80">Short-Staffed Shifts</div>
+            <div className="mt-1 text-lg font-bold tabular-nums">{alerts.shortStaffedShifts}</div>
+          </div>
+          <div className={`rounded-xl border px-4 py-3 text-xs ${alerts.pendingExpenses > 0 ? 'border-[#C59B38] bg-[#FAF6EA] text-[#111318]' : 'border-[#E5DFD1] bg-white text-slate-700'}`}>
+            <div className="uppercase tracking-wide opacity-80">Pending Expense Approvals</div>
+            <div className="mt-1 text-lg font-bold tabular-nums">{alerts.pendingExpenses}</div>
+          </div>
+          <div className={`rounded-xl border px-4 py-3 text-xs ${alerts.heldPayouts > 0 ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-[#E5DFD1] bg-white text-slate-700'}`}>
+            <div className="uppercase tracking-wide opacity-80">Held / Failed Payouts</div>
+            <div className="mt-1 text-lg font-bold tabular-nums">{alerts.heldPayouts}</div>
+          </div>
+        </section>
+      )}
 
       {/* 4-column KPI strip */}
       <section className="grid gap-3 md:grid-cols-4">
@@ -326,17 +370,32 @@ export default function CampaignsDashboard({
           ))}
         </div>
 
-        <input
-          type="search"
-          placeholder="Search campaigns or clients…"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          className="w-full max-w-xs rounded-lg border border-[#D8D1C0] bg-white px-3 py-1.5 text-sm outline-none focus:border-[#C59B38]"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          {locations.length > 0 && (
+            <select
+              aria-label="Filter by location"
+              value={locationFilter}
+              onChange={e => setLocationFilter(e.target.value)}
+              className="rounded-lg border border-[#D8D1C0] bg-white px-3 py-1.5 text-xs text-[#111318]"
+            >
+              <option value="all">All locations</option>
+              {Array.from(new Set(locations.map(l => l.name))).map(locName => (
+                <option key={locName} value={locName}>{locName}</option>
+              ))}
+            </select>
+          )}
+          <input
+            type="search"
+            placeholder="Search campaigns or clients…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="w-full max-w-xs rounded-lg border border-[#D8D1C0] bg-white px-3 py-1.5 text-sm outline-none focus:border-[#C59B38]"
+          />
+        </div>
       </div>
 
-      {/* Campaigns table */}
-      <div className="overflow-hidden rounded-xl border border-[#E5DFD1] bg-white">
+      {/* Campaigns table (horizontally scrollable on 360px viewports) */}
+      <div className="overflow-x-auto rounded-xl border border-[#E5DFD1] bg-white">
         <table className="w-full text-sm">
           <thead className="bg-[#FAF8F3] text-left text-xs uppercase tracking-wide text-slate-600">
             <tr>

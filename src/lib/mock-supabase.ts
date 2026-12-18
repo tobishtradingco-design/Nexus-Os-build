@@ -17,7 +17,7 @@ export interface DemoUser {
   id: string;
   email: string;
   agencyId: string;
-  role: 'owner' | 'admin' | 'manager' | 'supervisor';
+  role: 'owner' | 'super_admin' | 'security_admin' | 'finance_admin' | 'admin' | 'manager' | 'auditor' | 'supervisor';
   fullName: string;
 }
 
@@ -28,6 +28,27 @@ export const DEMO_USERS: Record<string, DemoUser> = {
     agencyId: '00000000-0000-0000-0000-000000000001',
     role: 'owner',
     fullName: 'Amara Okafor',
+  },
+  super_admin: {
+    id: '90000000-0000-0000-0000-000000000005',
+    email: 'root@nexpulsedynamics.co.ke',
+    agencyId: '00000000-0000-0000-0000-000000000001',
+    role: 'super_admin',
+    fullName: 'Tariq Hassan',
+  },
+  security_admin: {
+    id: '90000000-0000-0000-0000-000000000006',
+    email: 'secops@nexpulsedynamics.co.ke',
+    agencyId: '00000000-0000-0000-0000-000000000001',
+    role: 'security_admin',
+    fullName: 'Nadia Chebet',
+  },
+  finance_admin: {
+    id: '90000000-0000-0000-0000-000000000007',
+    email: 'treasury@nexpulsedynamics.co.ke',
+    agencyId: '00000000-0000-0000-0000-000000000001',
+    role: 'finance_admin',
+    fullName: 'Peter Njoroge',
   },
   admin: {
     id: '90000000-0000-0000-0000-000000000004',
@@ -42,6 +63,13 @@ export const DEMO_USERS: Record<string, DemoUser> = {
     agencyId: '00000000-0000-0000-0000-000000000001',
     role: 'manager',
     fullName: 'Brian Kimani',
+  },
+  auditor: {
+    id: '90000000-0000-0000-0000-000000000008',
+    email: 'audit@nexpulsedynamics.co.ke',
+    agencyId: '00000000-0000-0000-0000-000000000001',
+    role: 'auditor',
+    fullName: 'Grace Akinyi',
   },
   supervisor: {
     id: '90000000-0000-0000-0000-000000000003',
@@ -237,7 +265,21 @@ function createInitialStore(): Store {
       { id: 'ab1', campaign_id: camp1, asset_id: ast3, starts_at: iso(-120), ends_at: iso(360) },
     ],
     payroll_runs: [
-      { id: run1, agency_id: agencyId, campaign_id: camp1, status: 'draft', created_at: iso(-180), disbursed_at: null },
+      {
+        id: run1,
+        agency_id: agencyId,
+        campaign_id: camp1,
+        status: 'draft',
+        created_by: DEMO_USERS.admin.id,
+        created_at: iso(-180),
+        submitted_by: DEMO_USERS.admin.id,
+        submitted_at: iso(-150),
+        approved_by: null,
+        approved_at: null,
+        approval_snapshot_hash: null,
+        disbursed_by: null,
+        disbursed_at: null,
+      },
     ],
     payout_lines: [
       { id: pl1, payroll_run_id: run1, assignment_id: a1, talent_id: t1, gross_pay: 3500, transport_allowance: 500, penalties: 0, withholding_tax: 200, net_pay: 3800, status: 'held' },
@@ -289,12 +331,17 @@ function createInitialStore(): Store {
       { id: 'ros1', campaign_id: camp1, vendor_id: v1, title: 'Main Stage Audio Check', scheduled_at: iso(120), status: 'scheduled', notes: 'Wireless mics & podium test' },
     ],
     qr_codes: [
-      { id: 'qr1', code: 'nexpulse_lead_2026', campaign_id: camp1, location_id: loc1, talent_id: t1, purpose: 'lead' },
+      { id: 'qr1', code: 'nexpulse_lead_2026', campaign_id: camp1, location_id: loc1, talent_id: t1, purpose: 'lead', active: true },
+    ],
+    campaign_supervisors: [
+      { id: 'cs-sup-1', campaign_id: camp1, user_id: DEMO_USERS.supervisor.id, assigned_by: DEMO_USERS.manager.id, created_at: iso(-4000) },
     ],
     contracts: [],
     nda_acceptances: [],
     dress_code_acknowledgements: [],
-    audit_log: [],
+    audit_log: [
+      { id: 'aud1', agency_id: agencyId, actor_id: DEMO_USERS.owner.id, action: 'system.bootstrap', entity_type: 'agency', entity_id: agencyId, metadata: { env: 'demo' }, created_at: iso(-12000) },
+    ],
     rate_limits: [],
     assignment_qr_tokens: [
       { id: 'aq1', assignment_id: a1, code: '11111111111111111111111111111111', expires_at: iso(36 * 60), used_at: null, created_at: iso(-120) },
@@ -320,6 +367,50 @@ function createInitialStore(): Store {
     whatsapp_messages: [],
     notification_queue: [],
     campaign_budget_lines: [],
+    venues: [],
+    key_metadata: [
+      {
+        key_id: 'kek-v1-demo',
+        purpose: 'envelope-dek-wrapping',
+        algorithm: 'aes-256-gcm',
+        wrapping_key_reference: 'runtime:ephemeral-process-kek',
+        status: 'active',
+        created_at: iso(-10000),
+        activated_at: iso(-10000),
+        retired_at: null,
+      },
+    ],
+    secret_records: [],
+    secret_versions: [],
+    admin_config: [
+      { id: 'cfg-1', agency_id: agencyId, config_key: 'ops.geofence_default_radius_m', typed_value: 150, scope_type: 'agency', scope_id: agencyId, environment: 'staging', version: 1, updated_by: DEMO_USERS.owner.id, updated_at: iso(-10000), created_at: iso(-10000) },
+      { id: 'cfg-2', agency_id: agencyId, config_key: 'ops.pulse_window_minutes', typed_value: 10, scope_type: 'agency', scope_id: agencyId, environment: 'staging', version: 1, updated_by: DEMO_USERS.owner.id, updated_at: iso(-10000), created_at: iso(-10000) },
+      { id: 'cfg-3', agency_id: agencyId, config_key: 'finance.withholding_tax_pct', typed_value: 5, scope_type: 'agency', scope_id: agencyId, environment: 'staging', version: 1, updated_by: DEMO_USERS.finance_admin.id, updated_at: iso(-10000), created_at: iso(-10000) },
+      { id: 'cfg-4', agency_id: agencyId, config_key: 'finance.maker_checker_enforced', typed_value: true, scope_type: 'global', scope_id: null, environment: 'production', version: 1, updated_by: DEMO_USERS.owner.id, updated_at: iso(-10000), created_at: iso(-10000) },
+      { id: 'cfg-5', agency_id: agencyId, config_key: 'security.secret_rotation_reminder_days', typed_value: 90, scope_type: 'agency', scope_id: agencyId, environment: 'production', version: 1, updated_by: DEMO_USERS.security_admin.id, updated_at: iso(-10000), created_at: iso(-10000) },
+      { id: 'cfg-6', agency_id: agencyId, config_key: 'governance.data_retention_days', typed_value: 365, scope_type: 'agency', scope_id: agencyId, environment: 'production', version: 1, updated_by: DEMO_USERS.owner.id, updated_at: iso(-10000), created_at: iso(-10000) },
+      { id: 'cfg-7', agency_id: agencyId, config_key: 'governance.maintenance_mode', typed_value: false, scope_type: 'agency', scope_id: agencyId, environment: 'staging', version: 1, updated_by: DEMO_USERS.owner.id, updated_at: iso(-10000), created_at: iso(-10000) },
+    ],
+    admin_config_history: [],
+    admin_action_events: [
+      { id: 'aae-1', agency_id: agencyId, actor_id: DEMO_USERS.owner.id, action: 'platform.initialized', target_type: 'agency', target_id: agencyId, scope: 'global', reason: 'Initial control plane bootstrap', approval_reference: null, correlation_id: 'corr-bootstrap-1', metadata: { role_count: 10 }, created_at: iso(-9000) },
+    ],
+    admin_approvals: [
+      { id: 'apr-1', agency_id: agencyId, action: 'key.recovery_drill', target: 'kek-v1-demo', requested_by: DEMO_USERS.security_admin.id, approved_by: null, expires_at: iso(24 * 60), status: 'pending', reason: 'Quarterly break-glass escrow verification drill', decision_reason: null, created_at: iso(-30), decided_at: null },
+    ],
+    service_identities: [],
+    feature_flags: [
+      { id: 'ff-1', agency_id: agencyId, flag_key: 'daraja_sandbox_mode', enabled: true, environment: 'staging', rollout_rules: { note: 'Safaricom Daraja sandbox enforced in staging' }, scope: 'agency', updated_by: DEMO_USERS.finance_admin.id, updated_at: iso(-5000), created_at: iso(-5000) },
+      { id: 'ff-2', agency_id: agencyId, flag_key: 'supervisor_two_tap_checkin', enabled: true, environment: 'production', rollout_rules: { note: 'Enforce two-tap confirmation before attendance commit' }, scope: 'agency', updated_by: DEMO_USERS.owner.id, updated_at: iso(-5000), created_at: iso(-5000) },
+      { id: 'ff-3', agency_id: agencyId, flag_key: 'strict_grooming_payout_gate', enabled: true, environment: 'production', rollout_rules: { note: 'Block payout release until grooming check passes' }, scope: 'agency', updated_by: DEMO_USERS.owner.id, updated_at: iso(-5000), created_at: iso(-5000) },
+      { id: 'ff-4', agency_id: agencyId, flag_key: 'client_portal_live_map', enabled: true, environment: 'staging', rollout_rules: { note: 'Show approved route map checkpoints on client portal' }, scope: 'agency', updated_by: DEMO_USERS.manager.id, updated_at: iso(-5000), created_at: iso(-5000) },
+    ],
+    integration_health: [
+      { id: 'ih-1', agency_id: agencyId, provider: 'supabase', environment: 'staging', status: 'healthy', last_checked_at: iso(-5), last_success_at: iso(-5), error_code_redacted: null },
+      { id: 'ih-2', agency_id: agencyId, provider: 'whatsapp', environment: 'staging', status: 'degraded', last_checked_at: iso(-5), last_success_at: iso(-120), error_code_redacted: 'CREDENTIALS_UNCONFIGURED_DEMO' },
+      { id: 'ih-3', agency_id: agencyId, provider: 'mpesa', environment: 'sandbox', status: 'degraded', last_checked_at: iso(-5), last_success_at: iso(-120), error_code_redacted: 'SANDBOX_CREDS_REQUIRED' },
+      { id: 'ih-4', agency_id: agencyId, provider: 'cron', environment: 'staging', status: 'healthy', last_checked_at: iso(-5), last_success_at: iso(-5), error_code_redacted: null },
+    ],
   };
 }
 
@@ -414,6 +505,19 @@ const RELATIONS: Record<string, Record<string, { table: string; fk: string; pk?:
   },
   checkin_attempts: {
     shift_assignments: { table: 'shift_assignments', fk: 'assignment_id' },
+  },
+  campaign_supervisors: {
+    campaigns: { table: 'campaigns', fk: 'campaign_id' },
+    users: { table: 'users', fk: 'user_id' },
+  },
+  payout_adjustments: {
+    payout_lines: { table: 'payout_lines', fk: 'payout_line_id' },
+  },
+  secret_versions: {
+    secret_records: { table: 'secret_records', fk: 'secret_id' },
+  },
+  admin_config_history: {
+    admin_config: { table: 'admin_config', fk: 'config_id' },
   },
 };
 

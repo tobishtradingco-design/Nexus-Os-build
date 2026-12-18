@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guard } from '@/lib/auth';
 import { createServiceClient } from '@/lib/db.server';
-import { campaignInAgency } from '@/lib/scope';
+import { canAccessCampaign } from '@/lib/scope';
 import { allow } from '@/lib/ratelimit';
 import { sendTemplate } from '@/modules/whatsapp/client';
 import { templateNames } from '@/modules/whatsapp/messages';
@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   const p = schema.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: 'Invalid code' }, { status: 400 });
   if (!(await allow(`gate:${g.user.id}`, 3000, 3600))) return NextResponse.json({ error: 'Too many scans' }, { status: 429 });
-  if (!(await campaignInAgency(p.data.campaignId, g.user.agencyId))) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!(await canAccessCampaign(g.user, p.data.campaignId))) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const db = createServiceClient();
   const r = await db.rpc('ticket_scan', { p_code: p.data.code, p_campaign: p.data.campaignId, p_device: p.data.device });
   if (r.error) return NextResponse.json({ error: 'Failed' }, { status: 500 });

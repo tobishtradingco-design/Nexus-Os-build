@@ -14,7 +14,8 @@ const future = () => new Date(Date.now() + 3600_000).toISOString();
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46]);
 const req = (fields: Record<string, string>, photo?: File) => { const fd = new FormData(); for (const [k, v] of Object.entries(fields)) fd.set(k, v); if (photo) fd.set('photo', photo); return new NextRequest('http://localhost/api/assets/custody', { method: 'POST', body: fd }); };
 const db = (over: Record<string, any> = {}) => createMockDb({
-  'assignment_qr_tokens.select': { data: { assignment_id: 'a1', expires_at: future(), shift_assignments: { status: 'confirmed' } } },
+  'assignment_qr_tokens.select': { data: { assignment_id: 'a1', expires_at: future(), shift_assignments: { status: 'confirmed', shifts: { campaign_id: 'c1' } } } },
+  'campaign_supervisors.select': { data: { id: 'cs1' } },
   'asset_tags.select': { data: { asset_id: 'as1', assets: { name: 'Jacket L' } } },
   'rpc.custody_issue': { data: 'ok' }, 'rpc.custody_return': { data: 'ok' }, ...over,
 });
@@ -25,12 +26,13 @@ describe('POST /api/assets/custody', () => {
   it('passes through auth failures', async () => { m.guard.mockResolvedValue({ error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }); expect((await POST(req(good))).status).toBe(403); });
   it('rate limits scans per user', async () => { m.allow.mockResolvedValue(false); expect((await POST(req(good))).status).toBe(429); });
   it.each([['bad direction', { ...good, direction: 'steal' }], ['bad talent code', { ...good, talentCode: 'nope' }], ['bad asset code', { ...good, assetCode: '../x' }]])('validates input: %s', async (_n, f) => { expect((await POST(req(f))).status).toBe(400); });
-  it('404s for a staff code outside the agency or expired', async () => {
+  it('404s for a staff code outside the agency, expired, or unassigned campaign', async () => {
     m.db = db({ 'assignment_qr_tokens.select': { data: null } }); expect((await POST(req(good))).status).toBe(404);
-    m.db = db({ 'assignment_qr_tokens.select': { data: { assignment_id: 'a1', expires_at: new Date(Date.now() - 1000).toISOString(), shift_assignments: { status: 'confirmed' } } } }); expect((await POST(req(good))).status).toBe(404);
+    m.db = db({ 'assignment_qr_tokens.select': { data: { assignment_id: 'a1', expires_at: new Date(Date.now() - 1000).toISOString(), shift_assignments: { status: 'confirmed', shifts: { campaign_id: 'c1' } } } } }); expect((await POST(req(good))).status).toBe(404);
+    m.db = db({ 'campaign_supervisors.select': { data: null } }); expect((await POST(req(good))).status).toBe(404);
   });
   it('will not issue to someone who is not active on a shift', async () => {
-    m.db = db({ 'assignment_qr_tokens.select': { data: { assignment_id: 'a1', expires_at: future(), shift_assignments: { status: 'checked_out' } } } });
+    m.db = db({ 'assignment_qr_tokens.select': { data: { assignment_id: 'a1', expires_at: future(), shift_assignments: { status: 'checked_out', shifts: { campaign_id: 'c1' } } } } });
     expect((await POST(req(good))).status).toBe(409);
   });
   it('404s for an unknown asset', async () => { m.db = db({ 'asset_tags.select': { data: null } }); expect((await POST(req(good))).status).toBe(404); });

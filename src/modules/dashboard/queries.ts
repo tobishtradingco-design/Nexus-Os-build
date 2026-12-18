@@ -67,31 +67,83 @@ export async function pendingPayouts(agencyId: string) {
   return (data ?? []) as any[];
 }
 
-export async function todaysShifts(agencyId: string) {
+export async function todaysShifts(agencyId: string, allowedCampaignIds?: string[] | null) {
+  if (allowedCampaignIds !== undefined && allowedCampaignIds !== null && allowedCampaignIds.length === 0) {
+    return [];
+  }
   const EAT = 3 * 3600_000;
   const e = new Date(Date.now() + EAT);
   const start = new Date(Date.UTC(e.getUTCFullYear(), e.getUTCMonth(), e.getUTCDate()) - EAT);
   const end = new Date(start.getTime() + 864e5);
-  const { data } = await db().from('shifts')
-    .select('id, title, campaign_id, location_id, starts_at, headcount_target, campaigns!inner(agency_id, name), shift_assignments(id, status, talent(full_name))')
-    .eq('campaigns.agency_id', agencyId).gte('starts_at', start.toISOString()).lt('starts_at', end.toISOString()).order('starts_at');
+  let q = db().from('shifts')
+    .select('id, title, campaign_id, location_id, starts_at, ends_at, headcount_target, campaigns!inner(agency_id, name), campaign_locations(name), shift_assignments(id, status, talent(full_name))')
+    .eq('campaigns.agency_id', agencyId)
+    .gte('starts_at', start.toISOString())
+    .lt('starts_at', end.toISOString());
+  if (allowedCampaignIds && allowedCampaignIds.length > 0) {
+    q = q.in('campaign_id', allowedCampaignIds);
+  }
+  const { data } = await q.order('starts_at');
   return (data ?? []) as any[];
 }
 
 export async function payrollRuns(agencyId: string) {
-  const { data } = await db().from('payroll_runs').select('id, status, created_at, campaigns(name), payout_lines(net_pay, status)')
+  const { data } = await db().from('payroll_runs')
+    .select('id, status, created_at, approved_at, disbursed_at, campaigns(name), payout_lines(net_pay, status)')
     .eq('agency_id', agencyId).order('created_at', { ascending: false }).limit(50);
   return (data ?? []) as any[];
 }
 
 export async function runDetail(runId: string, agencyId: string) {
   const supabase = db();
-  const { data: run } = await supabase.from('payroll_runs').select('id, status, created_at, disbursed_at, campaigns(name)').eq('id', runId).eq('agency_id', agencyId).maybeSingle();
+  const { data: run } = await supabase
+    .from('payroll_runs')
+    .select('id, status, created_at, created_by, approved_by, approved_at, approval_snapshot_hash, disbursed_by, disbursed_at, campaigns(name)')
+    .eq('id', runId)
+    .eq('agency_id', agencyId)
+    .maybeSingle();
   if (!run) return null;
-  const { data: lines } = await supabase.from('payout_lines')
-    .select('id, gross_pay, transport_allowance, penalties, withholding_tax, net_pay, status, talent(full_name, phone), mpesa_transactions(status, daraja_reference, result_desc, attempt)')
-    .eq('payroll_run_id', runId).order('status');
-  return { run: run as any, lines: (lines ?? []) as any[] };
+
+  const { data: lines } = await supabase
+    .from('payout_lines')
+    .select('id, assignment_id, gross_pay, transport_allowance, penalties, withholding_tax, net_pay, status, talent(full_name, phone), mpesa_transactions(status, daraja_reference, result_desc, attempt)')
+    .eq('payroll_run_id', runId)
+    .order('status');
+
+  const lineList = (lines ?? []) as any[];
+  const assignmentIds = lineList.map(l => l.assignment_id).filter(Boolean);
+  const lineIds = lineList.map(l => l.id);
+
+  const actorIds = [run.created_by, run.approved_by, run.disbursed_by].filter(Boolean) as string[];
+  const [{ data: actors }, { data: holds }, { data: adjustments }] = await Promise.all([
+    actorIds.length ? supabase.from('users').select('id, full_name, role').in('id', actorIds) : { data: [] as any[] },
+    assignmentIds.length ? supabase.from('asset_holds').select('assignment_id, reason, released_at').in('assignment_id', assignmentIds).is('released_at', null) : { data: [] as any[] },
+    lineIds.length ? supabase.from('payout_adjustments').select('id, payout_line_id, type, amount, reason, created_at').in('payout_line_id', lineIds).order('created_at', { ascending: false }) : { data: [] as any[] },
+  ]);
+
+  const actorMap = new Map<string, { full_name: string; role: string }>();
+  for (const u of (actors ?? []) as any[]) actorMap.set(u.id, { full_name: u.full_name, role: u.role });
+
+  const holdMap = new Map<string, string[]>();
+  for (const h of (holds ?? []) as any[]) {
+    const arr = holdMap.get(h.assignment_id) ?? [];
+    arr.push(h.reason ?? 'Outstanding asset custody hold');
+    holdMap.set(h.assignment_id, arr);
+  }
+
+  return {
+    run: run as any,
+    lines: lineList.map(l => ({
+      ...l,
+      holdReasons: holdMap.get(l.assignment_id) ?? (l.status === 'held' ? ['Asset custody or compliance hold'] : []),
+    })),
+    actors: {
+      creator: run.created_by ? actorMap.get(run.created_by) ?? null : null,
+      approver: run.approved_by ? actorMap.get(run.approved_by) ?? null : null,
+      disburser: run.disbursed_by ? actorMap.get(run.disbursed_by) ?? null : null,
+    },
+    adjustments: (adjustments ?? []) as any[],
+  };
 }
 
 export async function campaignLocations(campaignId: string) {
@@ -112,41 +164,61 @@ export async function dashboardSummary(agencyId: string) {
   const campList = (campaigns ?? []) as any[];
   const campIds = campList.map(c => c.id);
 
-  const [{ data: shifts }, { data: leads }, { data: locs }] = campIds.length
+  const [{ data: shifts }, { data: leads }, { data: locs }, { data: pendingExps }] = campIds.length
     ? await Promise.all([
-        supabase.from('shifts').select('id, campaign_id, headcount_target, shift_assignments(status)').in('campaign_id', campIds),
+        supabase.from('shifts').select('id, campaign_id, title, starts_at, headcount_target, shift_assignments(id, status)').in('campaign_id', campIds),
         supabase.from('leads').select('campaign_id, otp_verified').in('campaign_id', campIds),
-        supabase.from('campaign_locations').select('id, campaign_id').in('campaign_id', campIds),
+        supabase.from('campaign_locations').select('id, campaign_id, name').in('campaign_id', campIds),
+        supabase.from('expense_requests').select('id, campaign_id, amount').in('campaign_id', campIds).eq('status', 'submitted'),
       ])
-    : [{ data: [] as any[] }, { data: [] as any[] }, { data: [] as any[] }];
+    : [{ data: [] as any[] }, { data: [] as any[] }, { data: [] as any[] }, { data: [] as any[] }];
 
   const shiftList = (shifts ?? []) as any[];
   const leadList = (leads ?? []) as any[];
   const locList = (locs ?? []) as any[];
+  const expList = (pendingExps ?? []) as any[];
 
   let totalCheckedIn = 0;
   let totalTarget = 0;
+  let shortStaffedShifts = 0;
+  let lateOrNoShow = 0;
+
   const enriched = campList.map(c => {
     const cShifts = shiftList.filter(s => s.campaign_id === c.id);
     const checkedIn = cShifts.reduce((n, s) => n + (s.shift_assignments ?? []).filter((a: any) => a.status === 'checked_in').length, 0);
+    const noShows = cShifts.reduce((n, s) => n + (s.shift_assignments ?? []).filter((a: any) => a.status === 'no_show').length, 0);
     const target = cShifts.reduce((n, s) => n + Number(s.headcount_target ?? 0), 0);
     const verifiedLeads = leadList.filter(l => l.campaign_id === c.id && l.otp_verified).length;
     const locations = locList.filter(l => l.campaign_id === c.id).length;
     if (c.status === 'active') {
       totalCheckedIn += checkedIn;
       totalTarget += target;
+      lateOrNoShow += noShows;
+      for (const s of cShifts) {
+        const present = (s.shift_assignments ?? []).filter((a: any) => ['checked_in', 'checked_out'].includes(a.status)).length;
+        if (present < Number(s.headcount_target ?? 0)) shortStaffedShifts += 1;
+      }
     }
-    return { ...c, checkedIn, target, verifiedLeads, locations };
+    return { ...c, checkedIn, target, noShows, verifiedLeads, locations };
   });
 
   const activeCampaigns = enriched.filter(c => c.status === 'active');
   const activeContractValue = activeCampaigns.reduce((s, c) => s + Number(c.contract_value ?? 0), 0);
   const totalVerifiedLeads = leadList.filter(l => l.otp_verified).length;
-  const outstandingPayouts = ((payouts ?? []) as any[]).reduce((s, p) => s + Number(p.net_pay ?? 0), 0);
+  const payoutList = (payouts ?? []) as any[];
+  const outstandingPayouts = payoutList.reduce((s, p) => s + Number(p.net_pay ?? 0), 0);
+  const heldPayoutCount = payoutList.filter(p => p.status === 'held' || p.status === 'failed').length;
 
   return {
     campaigns: enriched,
     clients: (clients ?? []) as Array<{ id: string; name: string; industry: string | null }>,
+    locations: locList as Array<{ id: string; campaign_id: string; name: string }>,
+    alerts: {
+      shortStaffedShifts,
+      lateOrNoShow,
+      pendingExpenses: expList.length,
+      heldPayouts: heldPayoutCount,
+    },
     kpis: {
       activeCount: activeCampaigns.length,
       totalCount: enriched.length,
@@ -161,5 +233,3 @@ export async function dashboardSummary(agencyId: string) {
     },
   };
 }
-
-

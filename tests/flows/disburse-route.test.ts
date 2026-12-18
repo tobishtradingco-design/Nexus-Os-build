@@ -50,6 +50,19 @@ describe('POST /api/payroll/disburse', () => {
     expect((await (await call()).json()).status).toBe('partial');
     expect(statuses().at(-1)).toBe('partial');
   });
+  it('refuses to send a draft payroll run with 409', async () => {
+    m.db = createMockDb({ 'payroll_runs.select': { data: { id: RUN, status: 'draft', approval_snapshot_hash: null } } });
+    expect((await call()).status).toBe(409);
+    expect(m.disburse).not.toHaveBeenCalled();
+  });
+  it('refuses send when lines no longer match the approved snapshot hash', async () => {
+    m.db = createMockDb({
+      'payroll_runs.select': { data: { id: RUN, status: 'approved', approval_snapshot_hash: 'deadbeef' } },
+      'payout_lines.select': { data: [{ id: 'l1', gross_pay: 4000, transport_allowance: 0, penalties: 0, withholding_tax: 200, net_pay: 3800 }] },
+    });
+    expect((await call()).status).toBe(409);
+    expect(m.disburse).not.toHaveBeenCalled();
+  });
   it('treats a thrown error on one line as a failure without stopping the rest', async () => {
     m.disburse.mockRejectedValueOnce(new Error('db down'));
     const body = await (await call()).json();
