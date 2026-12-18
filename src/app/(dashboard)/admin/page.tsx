@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
 import { can, ALL_ROLES, rolePermissions } from '@/lib/rbac';
 import { createServiceClient } from '@/lib/db.server';
+import { getIntegrationStatuses } from '@/lib/runtime-config';
+import { getAiProviderReadiness } from '@/modules/ai/router';
 import { listSecretInventory } from '@/modules/secrets/service';
 import {
   getAdminOverview,
@@ -10,7 +12,7 @@ import {
   listSupervisorAssignments,
 } from '@/modules/admin/service';
 import { isDemoSeedUser } from '@/lib/mock-supabase';
-import { listDeskSecrets } from '@/modules/secrets/desk';
+import { listDeskSecrets, resolveActiveEnvironment, warmSecretsCache } from '@/modules/secrets/desk';
 import AdminConsoleClient from '@/components/AdminConsoleClient';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +28,14 @@ export default async function AdminPage({
   const { section } = await searchParams;
   const db = createServiceClient();
 
-  const [overview, secrets, configFlags, supData, opsData, { data: users }, desk] = await Promise.all([
+  await warmSecretsCache(user.agencyId);
+
+  const canReadDesk =
+    can(user.role, 'secrets.read_metadata') ||
+    can(user.role, 'integrations.manage') ||
+    can(user.role, 'users.manage');
+
+  const [overview, secrets, configFlags, supData, opsData, { data: users }, desk, aiProviders] = await Promise.all([
     getAdminOverview(user.agencyId),
     can(user.role, 'secrets.read_metadata')
       ? listSecretInventory(user.agencyId)
@@ -39,9 +48,13 @@ export default async function AdminPage({
       ? listOperationsOversight(user.agencyId)
       : Promise.resolve({ assignments: [] }),
     db.from('users').select('id, full_name, email, phone, role, active, created_at').eq('agency_id', user.agencyId).order('created_at'),
-    can(user.role, 'users.manage')
-      ? listDeskSecrets({ agencyId: user.agencyId, includeMocks: true }).catch(() => ({ secrets: [] }))
-      : Promise.resolve({ secrets: [] }),
+    canReadDesk
+      ? listDeskSecrets({ agencyId: user.agencyId, includeMocks: true }).catch(() => ({
+          secrets: [],
+          activeEnvironment: resolveActiveEnvironment(),
+        }))
+      : Promise.resolve({ secrets: [], activeEnvironment: resolveActiveEnvironment() }),
+    canReadDesk ? getAiProviderReadiness(user.agencyId).catch(() => []) : Promise.resolve([]),
   ]);
 
   const roleMatrix = ALL_ROLES.map(r => ({
@@ -54,6 +67,7 @@ export default async function AdminPage({
     isDemoSeed: isDemoSeedUser({ id: String(u.id) }),
   }));
   const initialMockSecretsCount = (desk.secrets ?? []).filter((s: any) => s.isMock).length;
+  const initialIntegrations = getIntegrationStatuses();
 
   return (
     <AdminConsoleClient
@@ -65,6 +79,10 @@ export default async function AdminPage({
       initialConfig={configFlags}
       initialUsers={taggedUsers}
       initialMockSecretsCount={initialMockSecretsCount}
+      initialIntegrations={initialIntegrations}
+      initialDeskSecrets={desk.secrets ?? []}
+      initialAiProviders={aiProviders}
+      activeEnvironment={desk.activeEnvironment ?? resolveActiveEnvironment()}
       initialSupervisors={supData}
       initialOps={opsData}
       roleMatrix={roleMatrix}

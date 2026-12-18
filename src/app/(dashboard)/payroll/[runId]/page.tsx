@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { requireUser } from '@/lib/auth';
 import { atLeast, can } from '@/lib/rbac';
 import { runDetail } from '@/modules/dashboard/queries';
-import { formatKES } from '@/lib/utils';
+import { formatDateTimeEAT, formatKES } from '@/lib/utils';
 import AutoRefresh from '@/components/AutoRefresh';
 import ApproveRunButton from '@/components/ApproveRunButton';
 import DisburseButton from '@/components/DisburseButton';
@@ -127,7 +127,7 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
             <div className="mt-0.5 font-semibold text-[#111318]">
               {d.actors?.creator?.full_name ?? 'System Builder'}
             </div>
-            <div className="text-slate-500">{new Date(d.run.created_at).toLocaleString()}</div>
+            <div className="text-slate-500">{formatDateTimeEAT(d.run.created_at)}</div>
           </div>
           <div className="rounded-lg bg-[#FCFBF8] p-3">
             <div className="text-slate-500">Approver (Checker)</div>
@@ -135,7 +135,7 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
               {d.actors?.approver?.full_name ?? 'Awaiting approval'}
             </div>
             <div className="text-slate-500">
-              {d.run.approved_at ? new Date(d.run.approved_at).toLocaleString() : '—'}
+              {d.run.approved_at ? formatDateTimeEAT(d.run.approved_at) : '—'}
             </div>
           </div>
           <div className="rounded-lg bg-[#FCFBF8] p-3">
@@ -189,7 +189,7 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
           <div className="font-semibold">Disbursement &amp; Reconciliation Receipt</div>
           <div className="mt-1 flex flex-wrap gap-4">
             <span>Disbursed by: <strong>{d.actors?.disburser?.full_name ?? 'Finance Operator'}</strong></span>
-            <span>Sent at: <strong>{d.run.disbursed_at ? new Date(d.run.disbursed_at).toLocaleString() : 'Processing'}</strong></span>
+            <span>Sent at: <strong>{d.run.disbursed_at ? formatDateTimeEAT(d.run.disbursed_at) : 'Processing'}</strong></span>
             <span>Snapshot Hash: <code className="font-mono">{d.run.approval_snapshot_hash ?? '—'}</code></span>
           </div>
         </section>
@@ -235,7 +235,13 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
                       ? `${tx.status}${tx.daraja_reference ? ` · ${tx.daraja_reference}` : ''}${tx.result_desc && tx.status === 'failed' ? ` · ${tx.result_desc}` : ''}`
                       : '—'}
                   </td>
-                  <td className="pr-3">
+                  <td className="pr-3 space-y-2">
+                    <a
+                      href={`/api/payroll/runs/${runId}/payslip/${l.id}`}
+                      className="inline-block text-xs font-medium underline decoration-[#C59B38] underline-offset-4 hover:text-[#8E6A1E]"
+                    >
+                      Payslip PDF
+                    </a>
                     {canAdjust && EDITABLE_LINES.includes(l.status) && <AdjustForm lineId={l.id} />}
                   </td>
                 </tr>
@@ -255,7 +261,7 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
                 <span>
                   <strong className="uppercase">{adj.type}</strong> {formatKES(Number(adj.amount))} — {adj.reason}
                 </span>
-                <span className="tabular-nums text-slate-500">{new Date(adj.created_at).toLocaleString()}</span>
+                <span className="tabular-nums text-slate-500">{formatDateTimeEAT(adj.created_at)}</span>
               </li>
             ))}
           </ul>

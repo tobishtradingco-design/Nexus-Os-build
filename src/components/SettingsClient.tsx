@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import type { IntegrationCategory, IntegrationFieldStatus } from '@/lib/runtime-config';
+import SupabaseSetupCard from '@/components/SupabaseSetupCard';
 
 interface StaffRow {
   id: string;
@@ -42,6 +43,8 @@ export default function SettingsClient({
   const [savingCat, setSavingCat] = useState<string | null>(null);
   const [testingCat, setTestingCat] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({});
+  const [supabaseCheck, setSupabaseCheck] = useState<any | null>(null);
+  const [checkingSupabase, setCheckingSupabase] = useState(false);
   const [banner, setBanner] = useState('');
   const [origin, setOrigin] = useState('');
 
@@ -129,6 +132,15 @@ export default function SettingsClient({
     const d = await res.json().catch(() => ({ ok: false, message: 'Test failed' }));
     setTestingCat(null);
     setTestResults(prev => ({ ...prev, [cat]: { ok: Boolean(d.ok), message: d.message ?? 'Done' } }));
+  }
+
+  async function checkSupabaseConnection() {
+    setCheckingSupabase(true);
+    const res = await fetch('/api/supabase/check', { cache: 'no-store' });
+    const d = await res.json().catch(() => ({ ok: false, message: 'Connection check failed' }));
+    setCheckingSupabase(false);
+    setSupabaseCheck(d);
+    setBanner(d.message ?? 'Supabase connection checked.');
   }
 
   async function reloadTeam() {
@@ -243,16 +255,26 @@ export default function SettingsClient({
             Team & Access ({users.length})
           </button>
         </div>
-        <Link
-          href="/secrets-desk"
-          className="whitespace-nowrap rounded-lg border border-[#C59B38] bg-[#FAF6EA] px-3 py-2 text-xs font-semibold text-[#111318] hover:bg-[#F3EBD1]"
-        >
-          Open Secrets Desk
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/setup/supabase"
+            className="whitespace-nowrap rounded-lg border border-[#C59B38] bg-[#FAF6EA] px-3 py-2 text-xs font-semibold text-[#111318] hover:bg-[#F3EBD1]"
+          >
+            4-Key Supabase Setup
+          </Link>
+          <Link
+            href="/secrets-desk"
+            className="whitespace-nowrap rounded-lg border border-[#D8D1C0] bg-white px-3 py-2 text-xs font-semibold text-[#111318] hover:border-[#C59B38]"
+          >
+            Open Secrets Desk
+          </Link>
+        </div>
       </div>
 
       {tab === 'secrets' && (
         <div className="space-y-6">
+          <SupabaseSetupCard compact />
+
           <div className="grid gap-3 md:grid-cols-4">
             <div className="rounded-xl border border-[#E5DFD1] bg-white p-4">
               <div className="text-xs text-slate-500">Runtime mode</div>
@@ -305,7 +327,17 @@ export default function SettingsClient({
                       {cat.desc} · <span className="tabular-nums font-medium">{catReady}/{catFields.length} set</span>
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {cat.id === 'database' && (
+                      <button
+                        type="button"
+                        disabled={checkingSupabase}
+                        onClick={checkSupabaseConnection}
+                        className="whitespace-nowrap rounded-lg border border-[#C59B38] bg-[#FAF6EA] px-3 py-1.5 text-xs font-semibold text-[#111318] hover:bg-[#F3EBD1] disabled:opacity-50"
+                      >
+                        {checkingSupabase ? 'Checking…' : 'Check Nexus-Os-build Connection'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={testingCat === cat.id}
@@ -332,6 +364,28 @@ export default function SettingsClient({
                     }`}
                   >
                     {testResult.message}
+                  </div>
+                )}
+
+                {cat.id === 'database' && supabaseCheck && (
+                  <div
+                    className={`border-b border-[#E5DFD1] px-5 py-2.5 text-xs ${
+                      supabaseCheck.schemaReady
+                        ? 'bg-emerald-50 text-emerald-900'
+                        : 'bg-[#FAF6EA] text-[#111318]'
+                    }`}
+                  >
+                    <div className="font-semibold">
+                      Nexus-Os-build Probe: {supabaseCheck.reachable ? 'Reachable' : 'Unreachable'}
+                      {typeof supabaseCheck.latencyMs === 'number' ? ` (${supabaseCheck.latencyMs} ms)` : ''}
+                      {' · '}
+                      {supabaseCheck.schemaReady
+                        ? `Schema Ready (${supabaseCheck.sampleCount ?? 0} campaigns)`
+                        : supabaseCheck.needsMigration
+                          ? 'Tables not pushed yet (PGRST205)'
+                          : 'Check configuration'}
+                    </div>
+                    <div className="mt-0.5 text-[11px] opacity-85">{supabaseCheck.message}</div>
                   </div>
                 )}
 

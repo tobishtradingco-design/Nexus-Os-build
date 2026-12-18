@@ -1,6 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import {
+  enqueueOfflineScan,
+  flushOfflineScanQueue,
+  readOfflineScanQueue,
+  type OfflineQueuedScan,
+} from '@/lib/offline-scan-queue';
 
 interface PendingConfirm {
   code: string;
@@ -14,8 +20,11 @@ interface PendingConfirm {
 type OutcomeState =
   | { kind: 'idle'; message: string }
   | { kind: 'success'; title: string; detail: string }
+  | { kind: 'queued'; title: string; detail: string }
   | { kind: 'duplicate'; title: string; detail: string }
   | { kind: 'refused'; title: string; detail: string };
+
+type NetState = 'Online' | 'Offline' | 'Syncing' | 'Sync failed';
 
 export default function ScanPage() {
   const video = useRef<HTMLVideoElement>(null);
@@ -23,6 +32,8 @@ export default function ScanPage() {
   const [manualCode, setManualCode] = useState('');
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [netState, setNetState] = useState<NetState>('Online');
+  const [queued, setQueued] = useState<OfflineQueuedScan[]>([]);
   const [outcome, setOutcome] = useState<OutcomeState>({
     kind: 'idle',
     message: 'Point the camera at a talent QR badge or enter the 32-character code below.',
@@ -31,35 +42,106 @@ export default function ScanPage() {
   const dir = useRef(direction);
   dir.current = direction;
 
+  async function syncQueue() {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setNetState('Offline');
+      return;
+    }
+    const current = readOfflineScanQueue();
+    if (!current.length) {
+      setNetState('Online');
+      return;
+    }
+    setNetState('Syncing');
+    const out = await flushOfflineScanQueue();
+    setQueued(out.remaining);
+    if (!out.ok) {
+      setNetState('Sync failed');
+      return;
+    }
+    setNetState('Online');
+    if (out.syncedCount || out.conflictCount || out.duplicateCount) {
+      setOutcome({
+        kind: out.conflictCount > 0 && out.syncedCount === 0 ? 'duplicate' : 'success',
+        title: 'Offline Queue Reconciled',
+        detail: `${out.syncedCount} synced, ${out.duplicateCount} already synced, ${out.conflictCount} conflict/refused.`,
+      });
+    }
+  }
+
+  useEffect(() => {
+    setQueued(readOfflineScanQueue());
+    const handleOnline = () => {
+      setNetState('Online');
+      void syncQueue();
+    };
+    const handleOffline = () => setNetState('Offline');
+    setNetState(navigator.onLine ? 'Online' : 'Offline');
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   async function resolveCode(code: string) {
     const clean = code.trim();
     if (!/^[a-f0-9]{32}$/i.test(clean)) {
       setOutcome({ kind: 'refused', title: 'Invalid QR Format', detail: 'Expected a 32-character hex attendance credential.' });
       return;
     }
-    const res = await fetch(`/api/attendance/resolve?code=${encodeURIComponent(clean)}`, { cache: 'no-store' });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setPending(null);
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setPending({
+        code: clean,
+        assignmentId: 'offline-pending',
+        talentName: `Offline Badge (${clean.slice(0, 8)}…)`,
+        campaignName: 'Queued for server verification on reconnect',
+        shiftTitle: dir.current === 'check_in' ? 'Check-in queued locally' : 'Check-out queued locally',
+        currentStatus: 'offline',
+      });
       setOutcome({
-        kind: 'refused',
-        title: res.status === 404 ? 'Unassigned or Expired QR' : 'Scan Refused',
-        detail: j.error ?? 'You are not assigned to this campaign or the token expired.',
+        kind: 'idle',
+        message: 'Device is offline. Tap Queue Locally below; server validation will run upon reconnect.',
       });
       return;
     }
-    setPending({
-      code: clean,
-      assignmentId: j.assignmentId,
-      talentName: j.talentName,
-      campaignName: j.campaignName,
-      shiftTitle: j.shiftTitle,
-      currentStatus: j.currentStatus,
-    });
-    setOutcome({
-      kind: 'idle',
-      message: 'Tap Confirm below to record this attendance event.',
-    });
+
+    try {
+      const res = await fetch(`/api/attendance/resolve?code=${encodeURIComponent(clean)}`, { cache: 'no-store' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPending(null);
+        setOutcome({
+          kind: 'refused',
+          title: res.status === 404 ? 'Unassigned or Expired QR' : 'Scan Refused',
+          detail: j.error ?? 'You are not assigned to this campaign or the token expired.',
+        });
+        return;
+      }
+      setPending({
+        code: clean,
+        assignmentId: j.assignmentId,
+        talentName: j.talentName,
+        campaignName: j.campaignName,
+        shiftTitle: j.shiftTitle,
+        currentStatus: j.currentStatus,
+      });
+      setOutcome({
+        kind: 'idle',
+        message: 'Tap Confirm below to record this attendance event.',
+      });
+    } catch {
+      setNetState('Offline');
+      setPending({
+        code: clean,
+        assignmentId: 'offline-pending',
+        talentName: `Offline Badge (${clean.slice(0, 8)}…)`,
+        campaignName: 'Network unreachable — queue locally for sync',
+        shiftTitle: dir.current === 'check_in' ? 'Check-in' : 'Check-out',
+        currentStatus: 'offline',
+      });
+    }
   }
 
   async function confirmAttendance() {
@@ -67,36 +149,76 @@ export default function ScanPage() {
     setSubmitting(true);
 
     const submitWithCoords = async (latitude: number, longitude: number) => {
-      const res = await fetch('/api/attendance/qr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const next = enqueueOfflineScan({
           code: pending.code,
+          eventType: dir.current,
           latitude,
           longitude,
-          direction: dir.current,
-        }),
-      });
-      const j = await res.json().catch(() => ({}));
-      if (res.ok && j.ok) {
-        setOutcome({
-          kind: 'success',
-          title: `${dir.current === 'check_in' ? 'Checked In' : 'Checked Out'} Confirmed`,
-          detail: `${j.name ?? pending.talentName} · ${pending.campaignName} (${pending.shiftTitle})`,
+          talentName: pending.talentName,
+          campaignName: pending.campaignName,
         });
+        setQueued(next);
+        setNetState('Offline');
         setPending(null);
-      } else if (res.status === 409) {
+        setSubmitting(false);
         setOutcome({
-          kind: 'duplicate',
-          title: 'Duplicate / Invalid State Transition',
-          detail: j.reason ?? j.error ?? 'Already processed for this shift state.',
+          kind: 'queued',
+          title: 'Queued Locally (Not Yet Synced to Server)',
+          detail: `${pending.talentName} held in browser queue (${next.length} queued). Will upload automatically when online.`,
         });
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/attendance/qr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: pending.code,
+            latitude,
+            longitude,
+            direction: dir.current,
+          }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (res.ok && j.ok) {
+          setOutcome({
+            kind: 'success',
+            title: `${dir.current === 'check_in' ? 'Checked In' : 'Checked Out'} Confirmed`,
+            detail: `${j.name ?? pending.talentName} · ${pending.campaignName} (${pending.shiftTitle})`,
+          });
+          setPending(null);
+        } else if (res.status === 409) {
+          setOutcome({
+            kind: 'duplicate',
+            title: 'Duplicate / Invalid State Transition',
+            detail: j.reason ?? j.error ?? 'Already processed for this shift state.',
+          });
+          setPending(null);
+        } else {
+          setOutcome({
+            kind: 'refused',
+            title: 'Attendance Refused',
+            detail: j.reason ?? j.error ?? 'Permission or geofence check failed.',
+          });
+        }
+      } catch {
+        const next = enqueueOfflineScan({
+          code: pending.code,
+          eventType: dir.current,
+          latitude,
+          longitude,
+          talentName: pending.talentName,
+          campaignName: pending.campaignName,
+        });
+        setQueued(next);
+        setNetState('Sync failed');
         setPending(null);
-      } else {
         setOutcome({
-          kind: 'refused',
-          title: 'Attendance Refused',
-          detail: j.reason ?? j.error ?? 'Permission or geofence check failed.',
+          kind: 'queued',
+          title: 'Network Timeout — Queued Locally',
+          detail: `Stored locally with unique client event ID (${next.length} queued). Tap Sync Queued Scans once connection recovers.`,
         });
       }
       setSubmitting(false);
@@ -151,7 +273,15 @@ export default function ScanPage() {
       if (timer) clearInterval(timer);
       stream?.getTracks().forEach(t => t.stop());
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const netTone =
+    netState === 'Online'
+      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+      : netState === 'Syncing'
+        ? 'border-[#C59B38] bg-[#FAF6EA] text-[#111318]'
+        : 'border-red-300 bg-red-50 text-red-900';
 
   return (
     <main className="mx-auto max-w-md space-y-4">
@@ -160,6 +290,23 @@ export default function ScanPage() {
         <Link href="/supervisor" className="text-xs font-semibold underline decoration-[#C59B38]">
           Back to Today
         </Link>
+      </div>
+
+      {/* Prominent Connectivity & Offline Queue Banner */}
+      <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${netTone}`}>
+        <div>
+          <span className="font-bold uppercase tracking-wide">{netState}</span>
+          <span className="ml-2 font-medium tabular-nums">· {queued.length} Queued Locally</span>
+        </div>
+        {queued.length > 0 && (
+          <button
+            type="button"
+            onClick={syncQueue}
+            className="min-h-[40px] rounded-lg border border-current bg-white px-3 py-1 font-semibold text-[#111318]"
+          >
+            Sync Queued Scans
+          </button>
+        )}
       </div>
 
       {/* Direction Selector (>=48px) */}
@@ -228,7 +375,9 @@ export default function ScanPage() {
             >
               {submitting
                 ? 'Submitting…'
-                : `Confirm ${direction === 'check_in' ? 'Check In' : 'Check Out'}`}
+                : netState === 'Offline'
+                  ? `Queue ${direction === 'check_in' ? 'Check In' : 'Check Out'} Locally`
+                  : `Confirm ${direction === 'check_in' ? 'Check In' : 'Check Out'}`}
             </button>
             <button
               type="button"
@@ -245,6 +394,12 @@ export default function ScanPage() {
       {outcome.kind === 'success' && (
         <div role="status" className="rounded-xl border-2 border-emerald-500 bg-emerald-50 p-4 text-emerald-950">
           <div className="text-sm font-bold">SUCCESS · {outcome.title}</div>
+          <div className="mt-1 text-xs">{outcome.detail}</div>
+        </div>
+      )}
+      {outcome.kind === 'queued' && (
+        <div role="status" className="rounded-xl border-2 border-[#C59B38] bg-[#FAF6EA] p-4 text-[#111318]">
+          <div className="text-sm font-bold">LOCAL QUEUE (UNSYNCED) · {outcome.title}</div>
           <div className="mt-1 text-xs">{outcome.detail}</div>
         </div>
       )}

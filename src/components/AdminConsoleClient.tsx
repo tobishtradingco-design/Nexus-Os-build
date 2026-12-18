@@ -2,7 +2,12 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { formatKES } from '@/lib/utils';
+import { formatDateTimeEAT, formatKES } from '@/lib/utils';
+import { useSupabaseRealtime } from '@/hooks/useSupabaseRealtime';
+import type { IntegrationFieldStatus } from '@/lib/runtime-config';
+import type { SecretEnvironment, SecretMetadata } from '@/modules/secrets/desk';
+import RemainingSecretsPanel, { type AiProviderStatusItem } from '@/components/RemainingSecretsPanel';
+import SupabaseSetupCard from '@/components/SupabaseSetupCard';
 
 type TabId = 'overview' | 'secrets' | 'access' | 'operations' | 'integrations' | 'config' | 'health';
 
@@ -25,11 +30,16 @@ export default function AdminConsoleClient(props: {
   initialConfig: any;
   initialUsers: any[];
   initialMockSecretsCount?: number;
+  initialIntegrations?: IntegrationFieldStatus[];
+  initialDeskSecrets?: SecretMetadata[];
+  initialAiProviders?: AiProviderStatusItem[];
+  activeEnvironment?: SecretEnvironment;
   initialSupervisors: { supervisors: any[]; campaigns: any[]; assignments: any[] };
   initialOps: { assignments: any[] };
   roleMatrix: Array<{ role: string; permissions: string[] }>;
 }) {
   const router = useRouter();
+  useSupabaseRealtime(['field_incidents', 'admin_action_events', 'shift_assignments']);
   const perms = useMemo(() => new Set(props.userPermissions), [props.userPermissions]);
   const hasPerm = (p: string) => perms.has(p);
 
@@ -51,6 +61,7 @@ export default function AdminConsoleClient(props: {
   const [purgeIncludeMocks, setPurgeIncludeMocks] = useState(true);
   const [supData, setSupData] = useState(props.initialSupervisors);
   const [opsAssignments, setOpsAssignments] = useState<any[]>(props.initialOps.assignments);
+  const [supabaseCheck, setSupabaseCheck] = useState<any | null>(null);
 
   // One-time reveal banner (ONLY on immediate CSPRNG creation/rotation)
   const [oneTimeReveal, setOneTimeReveal] = useState<{ label: string; value: string } | null>(null);
@@ -440,6 +451,19 @@ export default function AdminConsoleClient(props: {
     await refreshAll();
   }
 
+  async function handleCheckSupabase() {
+    setBusy(true);
+    const res = await fetch('/api/supabase/check', { cache: 'no-store' });
+    const d = await res.json().catch(() => ({ ok: false, message: 'Check failed' }));
+    setBusy(false);
+    setSupabaseCheck(d);
+    if (!res.ok || !d.reachable) {
+      flash('err', d.message ?? 'Could not reach Supabase Nexus-Os-build project.');
+    } else {
+      flash('ok', d.message ?? 'Connected to Supabase Nexus-Os-build.');
+    }
+  }
+
   async function handleRequestApproval(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -539,14 +563,24 @@ export default function AdminConsoleClient(props: {
             </button>
           ))}
         </div>
-        {hasPerm('secrets.read_metadata') && (
-          <Link
-            href="/secrets-desk"
-            className="whitespace-nowrap rounded-lg border border-[#C59B38] bg-[#FAF6EA] px-3 py-2 text-xs font-semibold text-[#111318] hover:bg-[#F3EBD1]"
-          >
-            Open Secrets Desk
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {(hasPerm('secrets.create') || hasPerm('integrations.manage')) && (
+            <Link
+              href="/dev"
+              className="whitespace-nowrap rounded-lg border border-[#111318] bg-[#111318] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1E222B]"
+            >
+              Developer Console (/dev)
+            </Link>
+          )}
+          {hasPerm('secrets.read_metadata') && (
+            <Link
+              href="/secrets-desk"
+              className="whitespace-nowrap rounded-lg border border-[#C59B38] bg-[#FAF6EA] px-3 py-2 text-xs font-semibold text-[#111318] hover:bg-[#F3EBD1]"
+            >
+              Open Secrets Desk
+            </Link>
+          )}
+        </div>
       </div>
 
       {notice && (
@@ -689,7 +723,7 @@ export default function AdminConsoleClient(props: {
                       <td className="p-2.5 text-slate-700">{ev.reason ?? '—'}</td>
                       <td className="p-2.5 font-mono text-slate-500">{String(ev.correlation_id).slice(0, 8)}</td>
                       <td className="p-2.5 tabular-nums text-slate-500">
-                        {new Date(ev.created_at).toLocaleString()}
+                        {formatDateTimeEAT(ev.created_at)}
                       </td>
                     </tr>
                   ))}
@@ -1401,8 +1435,8 @@ export default function AdminConsoleClient(props: {
                     <tr key={r.id}>
                       <td className="p-2.5 font-medium">{r.campaigns?.name ?? 'Payroll Run'}</td>
                       <td className="p-2.5 capitalize">{r.status}</td>
-                      <td className="p-2.5">{r.approved_at ? new Date(r.approved_at).toLocaleString() : 'Pending approval'}</td>
-                      <td className="p-2.5">{r.disbursed_at ? new Date(r.disbursed_at).toLocaleString() : '—'}</td>
+                      <td className="p-2.5">{r.approved_at ? formatDateTimeEAT(r.approved_at) : 'Pending approval'}</td>
+                      <td className="p-2.5">{r.disbursed_at ? formatDateTimeEAT(r.disbursed_at) : '—'}</td>
                       <td className="p-2.5 text-right">
                         <Link href={`/payroll/${r.id}` as any} className="font-medium underline">Review</Link>
                       </td>
@@ -1418,13 +1452,55 @@ export default function AdminConsoleClient(props: {
       {/* TAB 5: INTEGRATIONS & TEMPLATES */}
       {tab === 'integrations' && (
         <div className="space-y-6">
+          {hasPerm('users.manage') && <SupabaseSetupCard compact />}
+
+          {(hasPerm('integrations.manage') || hasPerm('secrets.create')) && (
+            <div className="rounded-xl border border-[#E5DFD1] bg-[#FCFBF8] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-[#111318]">
+                    Remaining Secrets &amp; Integration Assets
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    Add remaining WhatsApp, M-Pesa Daraja, Security/Cron, AI provider, and custom secret assets directly into encrypted Secrets Desk.
+                  </p>
+                </div>
+                <Link
+                  href="/dev"
+                  className="rounded-lg border border-[#C59B38] bg-white px-3 py-1.5 text-xs font-semibold text-[#111318] hover:bg-[#FAF6EA]"
+                >
+                  Open Full Developer Console →
+                </Link>
+              </div>
+              <RemainingSecretsPanel
+                initialIntegrations={props.initialIntegrations ?? props.initialOverview.integrationsCatalog ?? []}
+                initialSecrets={props.initialDeskSecrets ?? []}
+                initialAiProviders={props.initialAiProviders ?? []}
+                activeEnvironment={props.activeEnvironment ?? (overview.demoMode ? 'demo' : 'prod')}
+                canManageIntegrations={hasPerm('integrations.manage')}
+                canManageSecrets={hasPerm('secrets.create')}
+                canDeleteSecrets={hasPerm('secrets.revoke')}
+                demoMode={Boolean(overview.demoMode)}
+                defaultFilter="missing"
+              />
+            </div>
+          )}
+
           <div className="rounded-xl border border-[#E5DFD1] bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-[#111318]">Provider Connectivity &amp; Webhooks</h2>
                 <p className="text-xs text-slate-600">Live runtime probes with redacted error codes.</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleCheckSupabase}
+                  className="min-h-[44px] rounded-lg border border-[#C59B38] bg-[#FAF6EA] px-4 py-2 text-xs font-semibold text-[#111318] hover:bg-[#F3EBD1]"
+                >
+                  Check Nexus-Os-build Connection
+                </button>
                 <button
                   type="button"
                   disabled={busy}
@@ -1434,6 +1510,12 @@ export default function AdminConsoleClient(props: {
                   Run Live Health Probe
                 </button>
                 <Link
+                  href="/setup/supabase"
+                  className="flex min-h-[44px] items-center rounded-lg border border-[#C59B38] bg-white px-4 py-2 text-xs font-semibold text-[#111318] hover:bg-[#FAF6EA]"
+                >
+                  4-Key Supabase Setup
+                </Link>
+                <Link
                   href="/settings"
                   className="flex min-h-[44px] items-center rounded-lg border border-[#D8D1C0] bg-white px-4 py-2 text-xs font-semibold"
                 >
@@ -1441,6 +1523,41 @@ export default function AdminConsoleClient(props: {
                 </Link>
               </div>
             </div>
+
+            {supabaseCheck && (
+              <div
+                className={`rounded-lg border p-3.5 text-xs ${
+                  supabaseCheck.schemaReady
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                    : supabaseCheck.reachable
+                      ? 'border-[#C59B38] bg-[#FAF6EA] text-[#111318]'
+                      : 'border-red-300 bg-red-50 text-red-900'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                  <span>
+                    Supabase Project: {supabaseCheck.projectHost ?? 'unconfigured'} ·{' '}
+                    {supabaseCheck.schemaReady
+                      ? 'Schema Ready'
+                      : supabaseCheck.needsMigration
+                        ? 'Reachable — Migrations Needed'
+                        : supabaseCheck.reachable
+                          ? 'Reachable'
+                          : 'Unreachable'}
+                  </span>
+                  {typeof supabaseCheck.latencyMs === 'number' && (
+                    <span className="tabular-nums">{supabaseCheck.latencyMs} ms</span>
+                  )}
+                </div>
+                <p className="mt-1">{supabaseCheck.message}</p>
+                <div className="mt-1.5 flex flex-wrap gap-4 text-[11px] opacity-80">
+                  <span>JWKS: {supabaseCheck.jwksOk ? 'Verified' : 'Unavailable'}</span>
+                  <span>Service Key Env: {supabaseCheck.serviceKeyPresent ? 'Set' : 'Pending in .env.local'}</span>
+                  <span>Live Auth Active: {supabaseCheck.authActive ? 'Yes' : 'Demo Gate Active'}</span>
+                </div>
+              </div>
+            )}
+
             <div className="grid gap-3 md:grid-cols-2">
               {overview.integrationHealth.map((h: any) => (
                 <div key={h.provider} className="rounded-lg border border-[#EFECE4] bg-[#FCFBF8] p-4 text-xs">
@@ -1451,7 +1568,7 @@ export default function AdminConsoleClient(props: {
                     </span>
                   </div>
                   <div className="mt-1.5 text-slate-600">
-                    Last checked: {new Date(h.last_checked_at).toLocaleString()}
+                    Last checked: {formatDateTimeEAT(h.last_checked_at)}
                   </div>
                   {h.error_code_redacted && (
                     <div className="mt-1 font-mono text-[11px] text-amber-800">{h.error_code_redacted}</div>
@@ -1681,7 +1798,7 @@ export default function AdminConsoleClient(props: {
                       <div className="font-mono font-semibold text-[#111318]">{a.action} · {a.target}</div>
                       <div className="text-slate-600">{a.reason}</div>
                       <div className="text-[11px] text-slate-500">
-                        Status: <strong className="uppercase">{a.status}</strong> · Expires {new Date(a.expires_at).toLocaleString()}
+                        Status: <strong className="uppercase">{a.status}</strong> · Expires {formatDateTimeEAT(a.expires_at)}
                       </div>
                     </div>
                     {a.status === 'pending' && hasPerm('roles.manage') && (

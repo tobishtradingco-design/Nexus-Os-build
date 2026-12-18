@@ -1,5 +1,11 @@
 import { safeNext } from '@/lib/safe-redirect';
-import { getActiveDemoRoles, isDemoMode } from '@/lib/mock-supabase';
+import { getSessionUser } from '@/lib/auth';
+import {
+  defaultLandingPath,
+  getActiveDemoRoles,
+  hasCustomOwnerLogin,
+  isDemoMode,
+} from '@/lib/mock-supabase';
 import LoginForm from './login-form';
 
 export const dynamic = 'force-dynamic';
@@ -8,5 +14,24 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { next } = await searchParams;
   const demoMode = isDemoMode();
   const activeDemoRoles = demoMode ? getActiveDemoRoles() : [];
-  return <LoginForm next={safeNext(next)} demoMode={demoMode} activeDemoRoles={activeDemoRoles} />;
+  const canClaimOwner = demoMode && !hasCustomOwnerLogin();
+  const currentUser = await getSessionUser().catch(() => null);
+
+  return (
+    <LoginForm
+      next={safeNext(next)}
+      demoMode={demoMode}
+      activeDemoRoles={activeDemoRoles}
+      canClaimOwner={canClaimOwner}
+      currentUser={
+        currentUser
+          ? {
+              fullName: currentUser.fullName,
+              role: currentUser.role,
+              landingPath: defaultLandingPath(currentUser.role),
+            }
+          : null
+      }
+    />
+  );
 }

@@ -133,6 +133,32 @@ export const ADMIN_MODULE_REGISTRY: readonly RegisteredModule[] = [
     status: 'administrable',
     description: 'Versioned config with Preview/Rollback, feature flags, dual approvals, and append-only audit.',
   },
+  {
+    id: 'incidents_offline_sync',
+    name: 'Field Incidents & Offline Queue Sync',
+    category: 'operations',
+    adminPath: '/admin?section=operations',
+    appPath: '/supervisor',
+    tables: ['field_incidents', 'offline_checkin_queue'],
+    requiredPermission: 'attendance.scan',
+    configKeys: ['ops.geofence_default_radius_m'],
+    healthProbe: 'database',
+    status: 'administrable',
+    description: 'Campaign-scoped safety/crowd incident tracking and idempotent offline QR attendance reconciliation.',
+  },
+  {
+    id: 'briefs_leads_payslips',
+    name: 'Campaign Briefs, Lead CSV & Payslips',
+    category: 'clients',
+    adminPath: '/admin?section=operations',
+    appPath: '/campaigns',
+    tables: ['campaign_briefs', 'leads', 'payout_lines'],
+    requiredPermission: 'campaign.manage',
+    configKeys: ['finance.withholding_tax_pct'],
+    healthProbe: 'whatsapp',
+    status: 'administrable',
+    description: 'Broadcast call-time briefs to confirmed crew, export formula-safe lead CSVs, and download KES PDF payslips.',
+  },
 ] as const;
 
 export interface ConfigSchemaEntry {

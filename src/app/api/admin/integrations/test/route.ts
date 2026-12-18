@@ -10,7 +10,7 @@ const schema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const g = await guard('users.manage');
+  const g = await guard('integrations.manage');
   if (g.error) return g.error;
 
   const parsed = schema.safeParse(await req.json().catch(() => null));

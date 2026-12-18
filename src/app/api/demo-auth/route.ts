@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { sessionCookieOptions } from '@/lib/cookie-options';
 import { createServiceClient } from '@/lib/db.server';
 import {
   DEMO_COOKIE_NAME,
   DEMO_USERS,
+  defaultLandingPath,
   hasDemoPasswordHash,
   isDemoMode,
   isDemoSeedUser,
@@ -67,7 +69,7 @@ export async function POST(req: NextRequest) {
     if (!selected) {
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
     }
-    // Any custom account or password-configured account MUST pass scrypt password verification
+    // Custom accounts and password-protected demo accounts MUST pass scrypt verification
     if (hasDemoPasswordHash(normEmail) || !isDemoSeedUser({ id: selected.id })) {
       if (!verifyDemoPassword(normEmail, rawPassword)) {
         return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
@@ -85,14 +87,10 @@ export async function POST(req: NextRequest) {
     fullName: String(selected.full_name ?? ''),
   };
 
-  const isHttps = req.headers.get('x-forwarded-proto') === 'https' || req.nextUrl.protocol === 'https:';
-  const res = NextResponse.json({ ok: true, user }, { headers: { 'Cache-Control': 'no-store' } });
-  res.cookies.set(DEMO_COOKIE_NAME, user.id, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: isHttps,
-    path: '/',
-    maxAge: 60 * 60 * 24 * 7,
-  });
+  const res = NextResponse.json(
+    { ok: true, user, redirectTo: defaultLandingPath(user.role) },
+    { headers: { 'Cache-Control': 'no-store' } },
+  );
+  res.cookies.set(DEMO_COOKIE_NAME, user.id, sessionCookieOptions(req, 60 * 60 * 24 * 7));
   return res;
 }

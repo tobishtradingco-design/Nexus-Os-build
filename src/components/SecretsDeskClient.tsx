@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { AIProviderId, HandshakeResult } from '@/modules/ai/router';
 import type { ProductionBootCheck, SecretEnvironment, SecretMetadata } from '@/modules/secrets/desk';
+import { formatDateTimeEAT } from '@/lib/utils';
 
 interface RootKeyStatus {
   mode: 'external-env' | 'ephemeral-runtime' | 'unavailable';
@@ -61,14 +62,7 @@ const KNOWN_KEY_SUGGESTIONS = [
 const ENVIRONMENTS: SecretEnvironment[] = ['dev', 'demo', 'staging', 'prod'];
 
 function fmtTimestamp(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString('en-KE', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    });
-  } catch {
-    return iso;
-  }
+  return formatDateTimeEAT(iso);
 }
 
 export default function SecretsDeskClient(props: {

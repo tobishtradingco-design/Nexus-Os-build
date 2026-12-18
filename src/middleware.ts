@@ -1,8 +1,30 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { isHttpsRequest } from '@/lib/cookie-options';
 import { DEMO_COOKIE_NAME, isDemoMode } from '@/lib/demo-config';
 
-const publicPrefixes = ['/assets', '/login', '/auth', '/api/health', '/api/demo-auth', '/api/whatsapp/webhook', '/api/mpesa/result', '/api/mpesa/timeout', '/contracts', '/api/contracts/sign', '/lookbook', '/portal', '/api/cron', '/q', '/l', '/api/leads', '/api/portal', '/api/lookbook', '/t'];
+const publicPrefixes = [
+  '/assets',
+  '/login',
+  '/auth',
+  '/api/auth',
+  '/api/health',
+  '/api/demo-auth',
+  '/api/whatsapp/webhook',
+  '/api/mpesa/result',
+  '/api/mpesa/timeout',
+  '/contracts',
+  '/api/contracts/sign',
+  '/lookbook',
+  '/portal',
+  '/api/cron',
+  '/q',
+  '/l',
+  '/api/leads',
+  '/api/portal',
+  '/api/lookbook',
+  '/t',
+];
 const machineCallers = ['/api/whatsapp/webhook', '/api/mpesa/', '/api/cron'];
 const isPublic = (path: string) => publicPrefixes.some(p => path === p || path.startsWith(`${p}/`));
 
@@ -10,7 +32,8 @@ export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
 
   if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && path.startsWith('/api/') && !machineCallers.some(p => path.startsWith(p))) {
-    const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
+    const rawHost = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
+    const host = rawHost?.split(',')[0]?.trim();
     const origin = req.headers.get('origin');
     let sameOrigin = true;
     if (origin) { try { sameOrigin = new URL(origin).host === host; } catch { sameOrigin = false; } }
@@ -31,13 +54,19 @@ export async function middleware(req: NextRequest) {
   }
 
   let res = NextResponse.next({ request: req });
+  const https = isHttpsRequest(req);
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: {
       getAll: () => req.cookies.getAll(),
       setAll: (list: Array<{ name: string; value: string; options?: Record<string, unknown> }>) => {
         list.forEach(({ name, value }) => req.cookies.set(name, value));
         res = NextResponse.next({ request: req });
-        list.forEach(({ name, value, options }) => res.cookies.set(name, value, options));
+        list.forEach(({ name, value, options }) =>
+          res.cookies.set(name, value, {
+            ...options,
+            ...(https ? { sameSite: 'none' as const, secure: true, partitioned: true } : {}),
+          }),
+        );
       },
     },
   });

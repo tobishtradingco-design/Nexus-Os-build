@@ -1,5 +1,5 @@
 "use client";
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatKES } from '@/lib/utils';
@@ -79,19 +79,26 @@ export default function CampaignsDashboard({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
-  const today = new Date().toISOString().slice(0, 10);
-  const nextWeek = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
-
   const [campForm, setCampForm] = useState({
     clientId: initialClients[0]?.id ?? '',
     name: '',
-    startDate: today,
-    endDate: nextWeek,
+    startDate: '',
+    endDate: '',
     contractValue: '1200000',
     venueName: '',
     venueAddress: 'Nairobi',
   });
   const [clientForm, setClientForm] = useState({ name: '', industry: '' });
+
+  useEffect(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const nextWeek = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+    setCampForm(prev => ({
+      ...prev,
+      startDate: prev.startDate || today,
+      endDate: prev.endDate || nextWeek,
+    }));
+  }, []);
 
   const filtered = campaigns.filter(c => {
     if (statusFilter !== 'all' && c.status !== statusFilter) return false;

@@ -1,5 +1,5 @@
 "use client";
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 export default function AddShiftForm({
@@ -14,17 +14,21 @@ export default function AddShiftForm({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const toLocal = (d: Date) =>
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-
   const [title, setTitle] = useState('');
   const [locationId, setLocationId] = useState(locations[0]?.id ?? '');
-  const [startsAt, setStartsAt] = useState(toLocal(new Date(now.getTime() + 3600_000)));
-  const [endsAt, setEndsAt] = useState(toLocal(new Date(now.getTime() + 6 * 3600_000)));
+  const [startsAt, setStartsAt] = useState('');
+  const [endsAt, setEndsAt] = useState('');
   const [payRate, setPayRate] = useState('3500');
   const [headcountTarget, setHeadcountTarget] = useState('4');
+
+  useEffect(() => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const toLocal = (d: Date) =>
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    setStartsAt(prev => prev || toLocal(new Date(now.getTime() + 3600_000)));
+    setEndsAt(prev => prev || toLocal(new Date(now.getTime() + 6 * 3600_000)));
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

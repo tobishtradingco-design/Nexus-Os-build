@@ -7,6 +7,7 @@ import { formatKES } from '@/lib/utils';
 import AutoRefresh from '@/components/AutoRefresh';
 import ActionButton from '@/components/ActionButton';
 import AddShiftForm from '@/components/AddShiftForm';
+import CampaignOpsPanel from '@/components/CampaignOpsPanel';
 
 const tone: Record<string, string> = { checked_in: 'text-green-700 font-medium', checked_out: 'text-slate-600', no_show: 'text-red-700 font-medium', confirmed: 'text-blue-700', accepted: 'text-blue-700', standby: 'text-amber-700' };
 
@@ -34,6 +35,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
             <Link href={`/campaigns/${id}/analytics` as any} className="underline decoration-[#C59B38] underline-offset-4">Analytics & portal</Link>
             <Link href={`/campaigns/${id}/photos` as any} className="underline decoration-[#C59B38] underline-offset-4">Field photos</Link>
             <a href={`/api/campaigns/${id}/report`} className="underline decoration-[#C59B38] underline-offset-4">PDF report</a>
+            <a href={`/api/campaigns/${id}/leads/export`} className="underline decoration-[#C59B38] underline-offset-4">Leads CSV</a>
             <ActionButton url={`/api/campaigns/${id}/archive`} label="Close and archive" tone="light" />
           </div>
         </div>
@@ -92,6 +94,8 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
           </ul>
         </section>
       )}
+
+      <CampaignOpsPanel campaignId={id} />
     </div>
   );
 }

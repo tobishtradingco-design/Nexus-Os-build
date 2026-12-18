@@ -71,11 +71,37 @@ export const DEMO_USERS: Record<string, DemoUser> = {
 };
 
 export const DEMO_USER_IDS = new Set(Object.values(DEMO_USERS).map(u => u.id));
-export const DEMO_QUICK_ROLES = ['owner', 'manager', 'supervisor', 'super_admin', 'security_admin', 'finance_admin'] as const;
+export const DEMO_QUICK_ROLES = [
+  'owner',
+  'manager',
+  'supervisor',
+  'admin',
+  'super_admin',
+  'security_admin',
+  'finance_admin',
+  'auditor',
+] as const;
 export type DemoQuickRole = (typeof DEMO_QUICK_ROLES)[number];
 
 export function isDemoSeedUser(user: { id?: string | null }): boolean {
   return Boolean(user?.id && DEMO_USER_IDS.has(user.id));
+}
+
+export function defaultLandingPath(role: string): string {
+  if (role === 'supervisor') return '/supervisor';
+  if (role === 'finance_admin') return '/payroll';
+  if (['super_admin', 'security_admin', 'auditor'].includes(role)) return '/admin';
+  return '/';
+}
+
+export function hasCustomOwnerLogin(): boolean {
+  const store = getStore();
+  return (store.users ?? []).some(
+    u =>
+      !DEMO_USER_IDS.has(String(u.id)) &&
+      u.active !== false &&
+      ['owner', 'super_admin'].includes(String(u.role)),
+  );
 }
 
 function getDemoPasswordMap(): Map<string, string> {
@@ -461,6 +487,40 @@ function createInitialStore(): Store {
       { id: 'ih-3', agency_id: agencyId, provider: 'mpesa', environment: 'sandbox', status: 'degraded', last_checked_at: iso(-5), last_success_at: iso(-120), error_code_redacted: 'SANDBOX_CREDS_REQUIRED' },
       { id: 'ih-4', agency_id: agencyId, provider: 'cron', environment: 'staging', status: 'healthy', last_checked_at: iso(-5), last_success_at: iso(-5), error_code_redacted: null },
     ],
+    field_incidents: [
+      {
+        id: 'inc-1',
+        agency_id: agencyId,
+        campaign_id: camp1,
+        assignment_id: a1,
+        reported_by: DEMO_USERS.supervisor.id,
+        severity: 'medium',
+        category: 'crowd',
+        title: 'Peak Footfall Queue Barrier Request',
+        notes: 'High afternoon sampler turnout at Garden City Atrium Entrance B; requested two extra stanchions.',
+        status: 'acknowledged',
+        resolution_notes: 'Facilities team dispatched stanchions to Gate B.',
+        resolved_by: null,
+        resolved_at: null,
+        created_at: iso(-45),
+      },
+    ],
+    offline_checkin_queue: [],
+    campaign_briefs: [
+      {
+        id: 'br-1',
+        agency_id: agencyId,
+        campaign_id: camp1,
+        title: 'Tusker Cider Launch — Day 1 Brief',
+        dress_code: 'All-black closed shoes, Nexpulse gold lanyard, ironed branded polo',
+        call_time: '07:45 EAT at Garden City Mall Loading Bay B',
+        briefing_notes: 'Confirm cold-chain display fridge temperature before 08:30 opening and capture OTP consent on every sample.',
+        distributed_count: 2,
+        created_by: DEMO_USERS.manager.id,
+        distributed_at: iso(-180),
+        created_at: iso(-180),
+      },
+    ],
   };
 }
 
@@ -568,6 +628,18 @@ const RELATIONS: Record<string, Record<string, { table: string; fk: string; pk?:
   },
   admin_config_history: {
     admin_config: { table: 'admin_config', fk: 'config_id' },
+  },
+  field_incidents: {
+    campaigns: { table: 'campaigns', fk: 'campaign_id' },
+    users: { table: 'users', fk: 'reported_by' },
+  },
+  offline_checkin_queue: {
+    campaigns: { table: 'campaigns', fk: 'campaign_id' },
+    users: { table: 'users', fk: 'actor_id' },
+  },
+  campaign_briefs: {
+    campaigns: { table: 'campaigns', fk: 'campaign_id' },
+    users: { table: 'users', fk: 'created_by' },
   },
 };
 
